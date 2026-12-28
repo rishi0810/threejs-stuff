@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tall Figure</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { margin: 0; overflow: hidden; background: #232830; color: #c3ccd8; font: 13px/1.5 system-ui, sans-serif; }
+      canvas { display: block; }
+      body > canvas:first-child { touch-action: none; cursor: grab; }
+      body > canvas:first-child:active { cursor: grabbing; }
+      #minimap {
+        position: fixed; top: 16px; right: 16px; width: 200px; height: 200px;
+        border-radius: 6px; outline: 1px solid #0006; pointer-events: none;
+      }
+      #hud { position: fixed; left: 16px; bottom: 14px; right: 16px; pointer-events: none; text-shadow: 0 1px 3px #000a; }
+      #modes { display: flex; gap: 6px; margin-bottom: 6px; }
+      #modes button {
+        pointer-events: auto; cursor: pointer; padding: 4px 10px; border: 1px solid #ffffff2e; border-radius: 5px;
+        background: #1a1e25cc; color: inherit; font: inherit;
+      }
+      #modes button:hover { border-color: #ffffff66; }
+      #modes button[aria-pressed='true'] { background: #dce4f0; border-color: #dce4f0; color: #1a1e25; }
+      #modes #spawn { margin-left: 10px; background: #7a2f2acc; border-color: #c9655a80; color: #f6e4e0; }
+      #modes #spawn:disabled { opacity: 0.45; cursor: default; }
+      #health {
+        position: fixed; top: 18px; left: 18px; width: min(300px, 45vw); height: 12px; pointer-events: none;
+        background: #14171ccc; border: 1px solid #ffffff40; border-radius: 3px; overflow: hidden;
+      }
+      /* The pale bar lags behind the red one, showing how much the last hit took. */
+      #health::before, #health::after {
+        content: ''; position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--health, 1));
+      }
+      #health::before { background: #d9b98a; transition: transform 0.5s 0.35s ease-out; }
+      #health::after { background: #b03a32; transition: transform 0.08s; }
+      #died {
+        position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
+        font-size: 44px; letter-spacing: 0.08em; color: #c0463c; background: #0007; text-shadow: 0 2px 12px #000;
+      }
+      #died[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="minimap" role="img" aria-label="Map of the world with your position"></canvas>
+    <div id="health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"></div>
+    <div id="died" role="status" hidden>You died</div>
+    <div id="hud">
+      <div id="modes" role="group" aria-label="Camera mode"></div>
+      <div id="help"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

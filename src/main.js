@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import { createWorld, worldRegistry } from './world/index.js';
+import { createFigure } from './figure.js';
+import { createInput } from './input.js';
+import { createPlayer } from './player.js';
+import { createSword } from './sword.js';
+import { MODES, createViews } from './views.js';
+import { createFight } from './fight.js';
+import { createMinimap } from './minimap.js';
+
+const SKY = 0x232830;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap; // soft; this three.js version has dropped PCFSoftShadowMap
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.FogExp2(SKY, 0.0075);
+scene.add(createWorld());
+
+// Intensities are given on the scale three.js used before r155; the same look now needs a factor of pi.
+const LIGHT_SCALE = Math.PI;
+scene.add(new THREE.HemisphereLight(0x586578, 0x2e2c24, 0.7 * LIGHT_SCALE));
+const sun = new THREE.DirectionalLight(0xdce4f0, 1.6 * LIGHT_SCALE);
+const SUN_DIRECTION = new THREE.Vector3(0.5, 0.75, 0.42).normalize();
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+scene.add(sun, sun.target);
+
+/** Shadows cover the whole map from above, or a sharper patch around the player up close. */
+function aimSun(center, reach) {
+  const { camera } = sun.shadow;
+  if (camera.right !== reach) {
+    Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 400 });
+    camera.updateProjectionMatrix();
+    sun.shadow.normalBias = (reach * 2 / sun.shadow.mapSize.x) * 2; // two shadow texels, against striping
+  }
+  // Move in steps, so shadow edges don't crawl as the player walks.
+  const step = 4;
+  sun.target.position.set(Math.round(center.x / step) * step, 0, Math.round(center.z / step) * step);
+  sun.position.copy(sun.target.position).addScaledVector(SUN_DIRECTION, 200);
+}
+
+const figure = createFigure();
+scene.add(figure.root);
+figure.hold(createSword(), 'R');
+
+const input = createInput(renderer.domElement);
+const spawn = { x: 3, z: 12, yaw: Math.PI }; // by the crossroads, facing the castle
+const bodies = []; // everyone who can be bumped into
+const player = createPlayer(figure, input, spawn, { bodies });
+bodies.push(player);
+const fight = createFight({ scene, player, figure, bodies, spawn });
+const views = createViews({ scene, domElement: renderer.domElement, figure, player, input });
+
+// --- Interface ---
+const minimap = createMinimap(document.querySelector('#minimap'));
+const help = document.querySelector('#help');
+const buttons = Object.entries(MODES).map(([name, { key, label }]) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = `${key} ${label}`;
+  button.addEventListener('click', () => {
+    views.setMode(name);
+    button.blur(); // or Space would press it again instead of jumping
+  });
+  document.querySelector('#modes').append(button);
+  return [name, button];
+});
+const spawnButton = document.createElement('button');
+spawnButton.type = 'button';
+spawnButton.id = 'spawn';
+spawnButton.textContent = 'Spawn enemy';
+document.querySelector('#modes').append(spawnButton);
+views.onChange((mode) => {
+  help.textContent = MODES[mode].help;
+  for (const [name, button] of buttons) button.setAttribute('aria-pressed', name === mode);
+});
+views.setMode('orbit');
+
+const healthBar = document.querySelector('#health');
+const died = document.querySelector('#died');
+spawnButton.addEventListener('click', () => {
+  views.setMode('play');
+  if (!fight.spawnEnemy()) help.textContent = 'No room for an enemy here. Move somewhere more open.';
+  spawnButton.blur();
+});
+function showFight() {
+  const { health, maxHealth, body } = fight.hero;
+  healthBar.style.setProperty('--health', health / maxHealth);
+  healthBar.setAttribute('aria-valuenow', Math.round(health));
+  died.hidden = !body.dead;
+  spawnButton.disabled = body.dead || Boolean(fight.enemy && !fight.enemy.body.dead);
+}
+fight.onChange(showFight);
+showFight();
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  views.resize(innerWidth, innerHeight);
+}
+addEventListener('resize', resize);
+resize();
+
+const ORIGIN = new THREE.Vector3();
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now();
+  const dt = Math.min((now - last) / 1000, 0.1); // cap the jump after a background tab
+  last = now;
+
+  views.update(dt);
+  fight.update(dt, views.mode === 'play');
+  const pose = views.playerPose;
+  const close = views.mode === 'walk' || views.mode === 'play';
+  aimSun(close ? pose : ORIGIN, close ? 45 : 135);
+  minimap.update(pose);
+  renderer.render(scene, views.camera);
+});
+
+// Handy in the console: game.worldRegistry.bigCastle, game.views.setMode('map')
+if (import.meta.env.DEV) window.game = { figure, player, fight, views, follow: views.follow, scene, renderer, worldRegistry };
