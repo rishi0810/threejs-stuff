@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BODY } from './figure.js';
+import { BODY, SIZE } from './figure.js';
 import { makeTrack } from './track.js';
 
 /**
@@ -12,7 +12,7 @@ import { makeTrack } from './track.js';
 const DEG = Math.PI / 180;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const DURATION = 0.68;
-const DISTANCE = { forward: 4.2, backward: 3 };
+const DISTANCE = { forward: 4.2 * SIZE, backward: 3 * SIZE };
 const SAFE = { from: 0.03, to: 0.42 }; // seconds in which nothing can hit you
 
 // turn: degrees tipped over; curl: spine flex. reach and tuck: 0..1, see poseArms().
@@ -100,9 +100,9 @@ export function createRoll(figure) {
     let lowest = Infinity;
     for (const contact of CONTACTS) {
       point.copy(contact.point).applyMatrix4(joints[contact.joint].matrixWorld);
-      lowest = Math.min(lowest, point.y - contact.radius);
+      lowest = Math.min(lowest, point.y - contact.radius * SIZE);
     }
-    joints.pelvis.position.y = root.position.y - lowest;
+    joints.pelvis.position.y = (root.position.y - lowest) / SIZE;
 
     return { distance: (travel(u) - before) * (backward ? -1 : 1), done: u >= 1 };
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PACE, SIZE } from './figure.js';
 import { STEP, collide, findLedge, groundAt } from './world.js';
 import { COST, createStamina } from './stamina.js';
 import { createGuard } from './guard.js';
@@ -15,26 +16,26 @@ import { createBlend } from './blend.js';
 import { createClimb, HANG } from './climb.js';
 import { poseAirborne } from './airborne.js';
 
-const WALK_SPEED = 2.4; // a brisk walk at this size, just under where people break into a run
-const RUN_SPEED = 6.5;
-const STRAFE_SPEED = { side: 1.8, back: 1.7 }; // while locked on
+const WALK_SPEED = 1.75 * PACE; // the measured walk of someone in armour
+const RUN_SPEED = 6 * PACE;
+const STRAFE_SPEED = { side: 1.5 * PACE, back: 1.35 * PACE }; // while locked on
 const LOCKED_TURN_RATE = 7;
 const PARRY_WINDOW = 0.2; // seconds after raising the shield in which a blow is parried
 const PARRY_REST = 0.5; // raising it again sooner than this only blocks, so mashing doesn't work
-const BLOCK_SPEED = 1.9; // behind a raised shield
-const DRINK_SPEED = 1.3; // you can only stroll while drinking
+const BLOCK_SPEED = 1.4 * PACE; // behind a raised shield
+const DRINK_SPEED = 1.1 * PACE; // you can only stroll while drinking
 const DODGE_BUFFER = 0.35; // a dodge or drink asked for this long before it's possible still counts
 const WALL_BRAKING = 35;
 // How quickly a body answers its controls. turnRate in rad/s; response: how eagerly it gets there.
-export const NIMBLE = { acceleration: 26, braking: 32, turnRate: 14, response: 14 };
+export const ARMORED = { acceleration: 10, braking: 15, turnRate: 8, response: 9 };
 export const HEAVY = { acceleration: 7, braking: 10, turnRate: 4.2, response: 6 };
 const ATTACK_TURN_RATE = 4.2; // aiming during a wind-up
-const RADIUS = 0.36;
+const RADIUS = 0.36 * SIZE;
 
 // The jump is designed by its shape: how high, and how long to get there. Gravity and take-off
 // speed follow from that.
-const JUMP_HEIGHT = 1.25;
-const TIME_TO_APEX = 0.42;
+const JUMP_HEIGHT = 1.25 * SIZE;
+const TIME_TO_APEX = 0.42 * PACE;
 const GRAVITY = (2 * JUMP_HEIGHT) / TIME_TO_APEX ** 2;
 const JUMP_SPEED = (2 * JUMP_HEIGHT) / TIME_TO_APEX;
 const FALL_GRAVITY = 1.55; // come down faster than you went up
@@ -47,20 +48,20 @@ const AIR_ACCELERATION = 10;
 const AIR_TURN_RATE = 5;
 const REGRAB_DELAY = 0.6; // after letting go of a ledge
 
-const SPACING = 1; // between the middles of two bodies
-const SWORD_ROOM = 1.45; // and while attacking: any closer and the blade swings past behind the enemy
-const MAKE_ROOM = 5; // m/s, how fast an attack backs off to get it
+const SPACING = SIZE; // between the middles of two bodies
+const SWORD_ROOM = 1.45 * SIZE; // and while attacking: any closer and the blade swings past behind the enemy
+const MAKE_ROOM = 5 * SIZE; // m/s, how fast an attack backs off to get it
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 
 /**
  * A body that walks, fights, jumps and climbs. `input` can be a person's or a mob's.
  *   attackSpeed   1 = as animated
- *   agility       NIMBLE or HEAVY
+ *   agility       ARMORED or HEAVY
  *   maxStamina    runs out only if given
  *   inventory     what it can drink from, see inventory.js
  *   bodies        others to bump into, each with a `position` (its own entry is skipped)
  */
-export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { attackSpeed = 1, agility = NIMBLE, maxStamina = Infinity, inventory = null, bodies = [] } = {}) {
+export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { attackSpeed = 1, agility = ARMORED, maxStamina = Infinity, inventory = null, bodies = [] } = {}) {
   const { root } = figure;
   root.position.set(spawn.x, getTerrainHeight(spawn.x, spawn.z), spawn.z);
   root.rotation.set(0, spawn.yaw ?? 0, 0, 'YXZ');
@@ -140,18 +141,18 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
     // Push off the foot that's down; the other one leads.
     const swinging = gait.legs.find((leg) => leg.swinging);
     air.lead = swinging?.side ?? 'R';
-    air.running = smoothstep(motion.speed, 1.5, 4);
+    air.running = smoothstep(motion.speed / PACE, 1.5, 4);
     air.stage = speedY > 0 ? 0 : 0.5;
     blend.capture(speedY > 0 ? 0.13 : 0.25);
   }
 
   function touchDown() {
-    const impact = -velocityY;
+    const impact = -velocityY / PACE;
     mode = 'ground';
     velocityY = 0;
     jumped = false;
     // Running out of a landing spreads the impact over the next steps, so sink less.
-    landing = { time: 0, depth: clamp(impact / 9, 0.15, 1) * (1 - 0.5 * smoothstep(motion.speed, 1.5, 4)) };
+    landing = { time: 0, depth: clamp(impact / 9, 0.15, 1) * (1 - 0.5 * smoothstep(motion.speed / PACE, 1.5, 4)) };
     motion.speed *= 1 - 0.3 * smoothstep(impact, 6, 13);
     gait.land(motion, air.lead);
     blend.capture(0.1);
@@ -357,7 +358,7 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
     }
     if (windup >= 0) {
       windup += dt;
-      const running = smoothstep(motion.speed, 1.5, 4);
+      const running = smoothstep(motion.speed / PACE, 1.5, 4);
       const length = WINDUP * (1 - 0.45 * running);
       motion.crouch = smoothstep(windup, 0, length) * (0.8 - 0.4 * running);
       motion.armsBack = 1;
@@ -403,7 +404,7 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
     if (sinceLetGo > REGRAB_DELAY && !doomed) {
       const ledge = findLedge(p, motion.yaw);
       const below = ledge ? ledge.y - p.y : Infinity;
-      if (below <= HANG && below > 1.6) {
+      if (below <= HANG && below > 1.6 * SIZE) {
         mode = 'climb';
         jumped = false;
         motion.speed = 0;

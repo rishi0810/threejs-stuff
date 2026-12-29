@@ -3,7 +3,7 @@
  *
  * Each attack has five key poses: wind-up, start of the cut, contact, exit, follow-through.
  *   at        seconds from the start of the attack
- *   hips      drop/forward in world units; lean/turn in degrees
+ *   hips      drop/forward in the figure's own lengths, like every length here (see SIZE in figure.js); lean/turn in degrees
  *   chest     flex/side/turn in degrees, shared between lumbar and thorax
  *   <joint>   [flex, abduct, twist] in degrees, limited by LIMITS in figure.js
  * Positive turn and side are towards the figure's left. The hips lead the chest and

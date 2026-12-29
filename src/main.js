@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { createWorld, worldRegistry } from './world/index.js';
+import { createWorld, updateWorld, worldRegistry } from './world/index.js';
 import { createFigure } from './figure.js';
 import { createInput } from './input.js';
 import { createPlayer } from './player.js';
+import { dress, loadModel } from './model.js';
 import { createShield } from './shield.js';
 import { createSword } from './sword.js';
 import { MODES, createViews } from './views.js';
-import { createEnemyBar } from './enemybar.js';
+import { createBossBar } from './bossbar.js';
 import { createHitboxView } from './hitboxes.js';
 import { createFight } from './fight.js';
 import { createInventory } from './inventory.js';
@@ -14,26 +15,31 @@ import { createLockOn } from './lockon.js';
 import { createMouse } from './mouse.js';
 import { createPopups } from './popups.js';
 import { createMinimap } from './minimap.js';
+import { landmarks, placeInWorld } from './world/landmarks.js';
+import { forestAmount } from './world/terrain.js';
 
-const SKY = 0x232830;
+const SKY = 0x10181d; // and the fog
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+const EXPOSURE = 1;
+const WOODS_EXPOSURE = 1.9; // under the trees, as eyes get used to the dark
+const OVERVIEW_EXPOSURE = 3; // looking at the map, or round it
+renderer.toneMappingExposure = EXPOSURE;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap; // soft; this three.js version has dropped PCFSoftShadowMap
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.FogExp2(SKY, 0.0075);
-scene.add(createWorld());
+scene.fog = new THREE.FogExp2(SKY, 0.017);
+scene.add(createWorld(renderer));
 
 // Intensities are given on the scale three.js used before r155; the same look now needs a factor of pi.
 const LIGHT_SCALE = Math.PI;
-scene.add(new THREE.HemisphereLight(0x586578, 0x2e2c24, 0.7 * LIGHT_SCALE));
-const sun = new THREE.DirectionalLight(0xdce4f0, 1.6 * LIGHT_SCALE);
+scene.add(new THREE.HemisphereLight(0x4a6474, 0x222c2e, 0.45 * LIGHT_SCALE));
+const sun = new THREE.DirectionalLight(0x8fb0cc, 0.2 * LIGHT_SCALE); // a moon behind clouds
 const SUN_DIRECTION = new THREE.Vector3(0.5, 0.75, 0.42).normalize();
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -54,6 +60,11 @@ function aimSun(center, reach) {
 }
 
 const figure = createFigure();
+const [knight, guts] = await Promise.all(['knight', 'guts'].map((name) => loadModel(name, renderer).catch((error) => {
+  console.error(`The ${name} model did not load; playing on with a stand-in.`, error);
+  return null;
+})));
+if (knight) dress(figure, knight);
 scene.add(figure.root);
 figure.hold(createSword(), 'R');
 figure.strap(createShield());
@@ -65,10 +76,12 @@ const bodies = []; // everyone who can be bumped into
 const inventory = createInventory();
 const player = createPlayer(figure, input, spawn, { bodies, maxStamina: 100, inventory });
 bodies.push(player);
-const fight = createFight({ scene, player, figure, bodies, spawn, inventory });
+const camp = landmarks.find(({ id }) => id === 'camp');
+const lair = { ...placeInWorld(camp, camp.post.x, camp.post.z), yaw: camp.rotation + camp.post.yaw };
+const fight = createFight({ scene, player, figure, bodies, spawn, inventory, lair, enemyModel: guts });
 const views = createViews({ scene, domElement: renderer.domElement, figure, player, input, mouse });
 const hitboxView = createHitboxView(scene);
-const enemyBar = createEnemyBar(scene);
+const bossBar = createBossBar('Guts, the Berserker');
 const popups = createPopups(fight);
 const lockOn = createLockOn({ scene, player, fight, follow: views.follow, input });
 
@@ -89,7 +102,7 @@ const buttons = Object.entries(MODES).map(([name, { key, label }]) => {
 const spawnButton = document.createElement('button');
 spawnButton.type = 'button';
 spawnButton.id = 'spawn';
-spawnButton.textContent = 'T Spawn enemy';
+spawnButton.textContent = 'T Call Guts';
 document.querySelector('#modes').append(spawnButton);
 views.onChange((mode) => {
   help.textContent = MODES[mode].help;
@@ -115,7 +128,7 @@ function showFight() {
   healthBar.style.setProperty('--health', health / maxHealth);
   healthBar.setAttribute('aria-valuenow', Math.round(health));
   died.hidden = !body.dead;
-  spawnButton.disabled = body.dead || Boolean(fight.enemy && !fight.enemy.body.dead);
+  spawnButton.disabled = body.dead || Boolean(fight.enemy && !fight.enemy.body.dead && fight.enemy.mob.engaged);
 }
 fight.onChange(showFight);
 showFight();
@@ -170,14 +183,18 @@ renderer.setAnimationLoop(() => {
   fight.update(dt, views.mode === 'play');
   lockOn.update(views.mode === 'play');
   hitboxView.update(views.mode === 'walk' ? [] : fight.fighters);
-  enemyBar.update(dt, fight.enemy, views.camera, views.mode !== 'map');
+  bossBar.update(fight.enemy, views.mode === 'play');
   popups.update(views.camera, views.mode === 'play');
   showStamina();
   showShield();
   const pose = views.playerPose;
   const close = views.mode === 'walk' || views.mode === 'play';
+  const shade = close ? forestAmount(views.camera.position.x, views.camera.position.z) : 0;
+  renderer.toneMappingExposure = THREE.MathUtils.damp(
+    renderer.toneMappingExposure, close ? THREE.MathUtils.lerp(EXPOSURE, WOODS_EXPOSURE, shade) : OVERVIEW_EXPOSURE, close ? 1.5 : 6, dt);
   aimSun(close ? pose : ORIGIN, close ? 45 : 135);
   minimap.update(pose);
+  updateWorld(dt, views.camera, views.mode === 'play' ? player.position : null);
   renderer.render(scene, views.camera);
 });
 

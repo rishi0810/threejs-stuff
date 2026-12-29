@@ -2,7 +2,8 @@ import { CASTLE_HILL, LAKE, getTerrainHeight } from './terrain.js';
 import { createCastle } from './castle.js';
 import { createCathedral } from './cathedral.js';
 import { createCottage } from './cottage.js';
-import { BOULDERS, JETTY, createLakeDock } from './lakeDock.js';
+import { POST, TENT, createCamp } from './camp.js';
+import { JETTY, createLakeDock } from './lakeDock.js';
 
 /**
  * Where every landmark is and what it blocks. To swap in a .glb, replace the inside of its
@@ -13,7 +14,7 @@ import { BOULDERS, JETTY, createLakeDock } from './lakeDock.js';
  *   footprint  overall ground it covers: keeps scatter out, drawn on the minimap
  *   colliders  what you bump into. box: x, z, width, depth, height; round: x, z, radius, height.
  *              walkable: its top can be stood on (steps, decks), if it's low enough to step onto
- *   lights     warm point lights, with a small visible flame
+ *   lights     warm point lights with a small visible flame, or for `fire` (its height in metres) a burning, flickering one
  */
 const box = (x, z, width, depth, height, walkable = false) => ({ x, z, width, depth, height, walkable });
 const round = (x, z, radius, height) => ({ x, z, radius, height });
@@ -39,8 +40,8 @@ export const landmarks = [
       round(3.4, 15.2, 0.4, 1.4),
     ],
     lights: [
-      { x: -3.4, y: 1.75, z: 15.2, color: 0xff8a3c, intensity: 60, distance: 22, flame: 0.28 },
-      { x: 3.4, y: 1.75, z: 15.2, color: 0xff8a3c, intensity: 60, distance: 22, flame: 0.28 },
+      { x: -3.4, y: 1.75, z: 15.2, color: 0xff8a3c, intensity: 60, distance: 22, fire: 0.75, base: 1.4 },
+      { x: 3.4, y: 1.75, z: 15.2, color: 0xff8a3c, intensity: 60, distance: 22, fire: 0.75, base: 1.4 },
     ],
     create: createCastle,
   },
@@ -71,7 +72,6 @@ export const landmarks = [
     footprint: { x: 0, z: 0, radius: LAKE.radius },
     colliders: [
       box((JETTY.from + JETTY.to) / 2, 0, JETTY.to - JETTY.from, JETTY.width, JETTY.deck, true),
-      ...BOULDERS.map(({ x, z, radius }) => round(x, z, radius * 0.9, 3)),
     ],
     lights: [
       { x: JETTY.to - 0.25, y: 2.1, z: 0.35, color: 0xffa550, intensity: 28, distance: 16, flame: 0.13 },
@@ -92,6 +92,23 @@ export const landmarks = [
       { x: 0.35, y: 2, z: 3.7, color: 0xffa040, intensity: 22, distance: 14, flame: 0.1 },
     ],
     create: createCottage,
+  },
+  {
+    id: 'camp',
+    label: 'Camp',
+    position: { x: 12, z: 88 },
+    rotation: 0, // the trail comes in from the north, -Z
+    footprint: { x: 0, z: 0, radius: 5 },
+    colliders: [
+      round(0, 0, 0.75, 1),
+      box(TENT.x, TENT.z, TENT.width, TENT.depth, TENT.height),
+      box(4.3, 3.1, 1.1, 0.6, 0.6),
+    ],
+    lights: [
+      { x: 0, y: 1.1, z: 0, color: 0xff8a3c, intensity: 42, distance: 22, fire: 1.25, base: 0.1 },
+    ],
+    post: POST,
+    create: createCamp,
   },
 ];
 

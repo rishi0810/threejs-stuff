@@ -3,11 +3,12 @@ import {
   ApplyForce, BatchedRenderer, Bezier, ColorOverLife, ColorRange, ConeEmitter, ConstantValue, Gradient, IntervalValue,
   ParticleSystem, PiecewiseBezier, PointEmitter, RenderMode, SizeOverLife, SpeedOverLife, Vector3, Vector4,
 } from 'three.quarks';
+import { SIZE } from './figure.js';
 
 /**
  * Sparks where steel meets steel. Every burst is a spray of streaks plus a flash of light.
  * count: streaks. speed: m/s. life: seconds. width: of a streak, m. spread: rad either side.
- * flash: size of the light, m. from/to: colours a streak starts with and burns down to.
+ * flash: size of the light, in the figure's own lengths. from/to: colours a streak starts with and burns down to.
  */
 const KINDS = {
   block: { count: 26, speed: [2, 7], life: [0.18, 0.42], width: [0.009, 0.017], spread: 1.1, flash: 0.55, from: [2.4, 1.15, 0.25], to: [1.5, 0.3, 0.03] },
@@ -66,7 +67,7 @@ export function createSparks(scene) {
   const flash = ({ flash: size, from }) => createSystem({
     startLife: new ConstantValue(0.12),
     startSpeed: new ConstantValue(0),
-    startSize: new ConstantValue(size),
+    startSize: new ConstantValue(size * SIZE),
     startColor: new ColorRange(new Vector4(...from, 1), new Vector4(...from, 1)),
     emissionBursts: burstOf(1),
     shape: new PointEmitter(),

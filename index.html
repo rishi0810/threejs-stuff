@@ -52,6 +52,22 @@
       }
       #shield.broken { animation: shield-broken 0.24s infinite alternate; }
       @keyframes shield-broken { from { background: #7a2f2a; } to { background: #e8705f; } }
+      #boss {
+        position: fixed; left: 50%; bottom: 104px; width: min(620px, 72vw); transform: translateX(-50%); pointer-events: none;
+        opacity: 0; transition: opacity 0.6s;
+      }
+      #boss.up { opacity: 1; }
+      #boss .name { display: block; margin: 0 0 4px 2px; font: 19px/1.2 Georgia, 'Times New Roman', serif; color: #ece4d6; text-shadow: 0 1px 5px #000; }
+      #boss .health, #boss .poise { position: relative; height: 13px; background: #14171ccc; border: 1px solid #ffffff40; border-radius: 3px; overflow: hidden; }
+      #boss .poise { height: 4px; width: 45%; margin-top: 3px; }
+      #boss .health::before, #boss .health::after, #boss .poise::after {
+        content: ''; position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--health, 1));
+      }
+      #boss .health::before { background: #d9b98a; transition: transform 0.5s 0.35s ease-out; }
+      #boss .health::after { background: #a3211c; transition: transform 0.08s; }
+      #boss .poise::after { background: #e0b040; transform: scaleX(var(--poise, 1)); }
+      #boss.broken .poise { animation: shield-broken 0.24s infinite alternate; }
+      #boss.broken .poise::after { opacity: 0.35; background: #fff; }
       #aether {
         position: fixed; top: 70px; left: 18px; display: flex; align-items: center; gap: 7px; pointer-events: none;
         padding: 4px 10px 4px 7px; background: #14171ccc; border: 1px solid #ffffff40; border-radius: 5px;
@@ -96,6 +112,11 @@
         <path d="M5 1.5h6" stroke="#b98a3e" stroke-width="2" />
       </svg>
       <span>Aether</span> <b></b> <kbd>R</kbd>
+    </div>
+    <div id="boss">
+      <span class="name"></span>
+      <div class="health" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+      <div class="poise"></div>
     </div>
     <div id="died" role="status" hidden>You died</div>
     <div id="hud">

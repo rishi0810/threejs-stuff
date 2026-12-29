@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BODY } from './figure.js';
+import { BODY, SIZE } from './figure.js';
 import { groundAt } from './world.js';
 
 const DEG = Math.PI / 180;
@@ -8,7 +8,7 @@ const FALL_TIME = 0.85;
 // Where the arms end up (flex), so that hands and sword lie on the ground instead of in it or above it
 const ON_BACK = { shoulder: -15, elbow: 4, wrist: [20, 0, -60] };
 const ON_FACE = { shoulder: -5, elbow: 8, wrist: [0, -5, -90] };
-const LENGTH = 2.2; // feet to shoulders, to lie along the slope
+const LENGTH = 2.2 * SIZE; // feet to shoulders, to lie along the slope
 
 /** Dying: the knees go, the body tips over its feet and ends up lying on the ground. */
 export function createFall(figure) {
@@ -35,7 +35,7 @@ export function createFall(figure) {
     const tip = Math.pow(t, 2.3);
     const settle = Math.sin(Math.PI * smoothstep(time, FALL_TIME, FALL_TIME + 0.22)) * 2.5 * DEG;
     root.rotation.x = direction * (angle * tip - settle);
-    root.position.y = ground + 0.15 * tip;
+    root.position.y = ground + 0.15 * SIZE * tip;
 
     // Equal hip and half knee bend keeps the feet under the hips while they sink.
     const buckle = Math.sin(Math.PI * Math.pow(t, 0.8)) * 38 + 7 * t;

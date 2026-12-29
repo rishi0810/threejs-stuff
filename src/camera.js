@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PACE, SIZE } from './figure.js';
 import { groundAt, clearFraction } from './world.js';
 import { wrapAngle } from './gait.js';
 
@@ -10,7 +11,7 @@ const RUN_FOV = 61; // widens a little at full speed
 /** Third-person camera: the mouse looks around, scroll zooms. */
 export function createFollowCamera(domElement, mouse) {
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 500);
-  const orbit = { enabled: true, yaw: Math.PI, pitch: 0.22, distance: 5.5 };
+  const orbit = { enabled: true, yaw: Math.PI, pitch: 0.22, distance: 5.5 * SIZE };
   const target = new THREE.Vector3();
 
   domElement.addEventListener('pointerdown', (e) => { if (orbit.enabled && !mouse.captured) domElement.setPointerCapture(e.pointerId); });
@@ -23,10 +24,10 @@ export function createFollowCamera(domElement, mouse) {
   domElement.addEventListener('wheel', (e) => {
     if (!orbit.enabled) return;
     e.preventDefault();
-    orbit.distance = THREE.MathUtils.clamp(orbit.distance * Math.exp(e.deltaY * 0.001), 2.5, 20);
+    orbit.distance = THREE.MathUtils.clamp(orbit.distance * Math.exp(e.deltaY * 0.001), 2.5 * SIZE, 20);
   }, { passive: false });
 
-  const LOCKED_HEIGHT = 1.5; // where to look on whoever is locked on to
+  const LOCKED_HEIGHT = 1.5 * SIZE; // where to look on whoever is locked on to
   const LOCKED_SIDE = 0.38; // rad off to one side, so the player doesn't hide the enemy
   const ahead = new THREE.Vector3();
   const look = new THREE.Vector3();
@@ -35,7 +36,7 @@ export function createFollowCamera(domElement, mouse) {
   let clear = 1;
   function update(playerPosition, dt = 0, speed = 0) {
     // Follow height a little loosely so jumps and climbs don't jerk the view.
-    const wanted = playerPosition.y + 1.6;
+    const wanted = playerPosition.y + 1.6 * SIZE;
     height = height === null || dt === 0 ? wanted : THREE.MathUtils.damp(height, wanted, 11, dt);
     // Trail slightly behind, so starts, stops and turns are felt; jump straight to a new place.
     const apart = Math.hypot(playerPosition.x - target.x, playerPosition.z - target.z);
@@ -43,7 +44,7 @@ export function createFollowCamera(domElement, mouse) {
     target.x += (playerPosition.x - target.x) * trail;
     target.z += (playerPosition.z - target.z) * trail;
     target.y = height;
-    const fov = THREE.MathUtils.lerp(FOV, RUN_FOV, THREE.MathUtils.smoothstep(speed, 3, 6.5));
+    const fov = THREE.MathUtils.lerp(FOV, RUN_FOV, THREE.MathUtils.smoothstep(speed / PACE, 3, 6.5));
     if (Math.abs(fov - camera.fov) > 0.01) {
       camera.fov = dt === 0 ? fov : THREE.MathUtils.damp(camera.fov, fov, 5, dt);
       camera.updateProjectionMatrix();
@@ -54,7 +55,7 @@ export function createFollowCamera(domElement, mouse) {
       const behind = Math.atan2(playerPosition.x - focus.x, playerPosition.z - focus.z);
       orbit.yaw += wrapAngle(behind + LOCKED_SIDE - orbit.yaw) * (1 - Math.exp(-7 * dt));
       ahead.set(focus.x, focus.y + LOCKED_HEIGHT, focus.z).sub(target);
-      ahead.multiplyScalar(Math.min(0.4, 2.5 / (ahead.length() || 1)));
+      ahead.multiplyScalar(Math.min(0.4, (2.5 * SIZE) / (ahead.length() || 1)));
     }
     locked = THREE.MathUtils.damp(locked, focus ? 1 : 0, 6, dt);
     const flat = Math.cos(orbit.pitch) * orbit.distance;

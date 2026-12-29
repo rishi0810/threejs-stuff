@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { SIZE } from './figure.js';
 import { clearFraction } from './world.js';
 
 const REACH = 22; // how close an enemy must be to lock on
 const LOSE = 30; // and how far it can get before the lock breaks
-const CHEST = 1.7; // above its feet
-const EYE = 2.2;
+const CHEST = 1.7 * SIZE; // above its feet
+const EYE = 2.2 * SIZE;
 
 /** Q keeps the player and the camera facing the enemy, until Q again or the fight is over. */
 export function createLockOn({ scene, player, fight, follow, input }) {

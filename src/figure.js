@@ -1,7 +1,16 @@
 import * as THREE from 'three';
 
 const DEG = Math.PI / 180;
-const H = 2.6; // stature; every segment is an anthropometric fraction of this
+const H = 2.6; // stature as modelled; every segment is an anthropometric fraction of this
+
+/**
+ * Bodies, weapons and poses are laid out for a 2.6 m figure, and the whole of it is scaled down to
+ * STATURE. So anything inside the figure (joint positions, key poses) is in modelled lengths, and
+ * anything out in the world is that times SIZE.
+ */
+export const STATURE = 1.8; // m
+export const SIZE = STATURE / H;
+export const PACE = Math.sqrt(SIZE); // speeds go with the square root, so that strides keep their shape
 
 export const BODY = {
   height: H,
@@ -64,6 +73,7 @@ function mesh(geometry, material, parent) {
  */
 export function createFigure() {
   const root = new THREE.Group();
+  root.scale.setScalar(SIZE);
   const joints = {};
 
   function joint(name, parent, x, y, z, radius) {
@@ -216,7 +226,7 @@ export function createFigure() {
       // Slung across the back, handle over the shoulder.
       back: {
         parent: joints.thorax,
-        position: new THREE.Vector3(s * 0.17, 0.44, -0.13),
+        position: new THREE.Vector3(s * 0.17, 0.44, -0.13 + figure.backOffset),
         quaternion: new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 0, 1), new THREE.Vector3(-s * 0.4, -1, -0.04).normalize(),
         ),
@@ -226,7 +236,7 @@ export function createFigure() {
 
   // Strap a shield to the left forearm; its face looks along its own +X.
   function strap(shield) {
-    shield.position.set(0.07, -BODY.forearm * 0.55, 0);
+    shield.position.set(0.07 + figure.padding, -BODY.forearm * 0.55, 0);
     shield.rotation.set(0, 22 * DEG, -20 * DEG); // so that it faces straight ahead in the block pose
     joints.elbowL.add(shield);
     figure.shield = {
@@ -235,7 +245,7 @@ export function createFigure() {
       grip: { parent: joints.elbowL, position: shield.position.clone(), quaternion: shield.quaternion.clone() },
       back: {
         parent: joints.thorax,
-        position: new THREE.Vector3(0, 0.2, -0.2),
+        position: new THREE.Vector3(0, 0.2, -0.2 + figure.backOffset),
         quaternion: new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2),
       },
     };
@@ -262,8 +272,9 @@ export function createFigure() {
       object.quaternion.slerpQuaternions(from.quaternion, target.quaternion, t);
       if (t === 1) item.from = null;
     }
+    figure.cape?.update(dt);
   }
 
-  const figure = { root, joints, pose, hold, strap, stow, stowShield, updateHeld, weapon: null, shield: null, skin: [boneMaterial, jointMaterial] };
+  const figure = { root, joints, pose, hold, strap, stow, stowShield, updateHeld, weapon: null, shield: null, cape: null, backOffset: 0, padding: 0, skin: [boneMaterial, jointMaterial] };
   return figure;
 }

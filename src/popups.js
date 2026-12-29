@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SIZE } from './figure.js';
 
 /**
  * Damage numbers that jump off the enemy, and the words Stagger and Riposte beside it. Plain page
@@ -9,8 +10,8 @@ const SCATTER = { x: 95, y: 45 }; // pixels either side of the hit a number may 
 const NUMBER_TIME = { hit: 850, blocked: 600, critical: 1500 }; // ms
 const WORD_TIME = { stagger: 1100, riposte: 1400 };
 const WORD_OFFSET = { x: 105, y: -38 }; // pixels from the enemy's shoulders
-const SHOULDERS = 2; // m above its feet
-const NEAR = 5; // m; numbers get smaller when the camera is further off than this
+const SHOULDERS = 2 * SIZE; // m above its feet
+const NEAR = 5 * SIZE; // m; numbers get smaller when the camera is further off than this
 const { clamp } = THREE.MathUtils;
 const between = (a, b) => a + Math.random() * (b - a);
 

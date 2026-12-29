@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LAKE, PATHS, PATH_WIDTH, WORLD_SIZE, getTerrainColor, getTerrainHeight, shoreRadius } from './world/terrain.js';
 import { landmarks, placeInWorld } from './world/landmarks.js';
+import { TREES } from './world/scatter.js';
 
 // Corner map: the ground is drawn once, the player arrow on top every frame. North is up.
 export function createMinimap(canvas) {
@@ -49,6 +50,13 @@ export function createMinimap(canvas) {
       ctx.beginPath();
       path.forEach(([x, z]) => ctx.lineTo(at(x), at(z)));
       ctx.stroke();
+    }
+
+    ctx.fillStyle = '#2c3d28';
+    for (const { x, z } of TREES) {
+      ctx.beginPath();
+      ctx.arc(at(x), at(z), Math.max(1.6 * scale, 0.9), 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.beginPath();

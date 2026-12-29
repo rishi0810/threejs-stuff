@@ -11,7 +11,7 @@ export const MODES = {
   play: {
     key: 4,
     label: 'Play',
-    help: 'mouse: look (click to capture, Esc to free) · WASD: walk · Shift: run · tap Space: dodge roll · hold Space: jump, grab a ledge and climb (S: let go) · Q: lock on · R: drink Aether · click / J: attack (keep pressing to combo, hold to charge a thrust) · right click / K: block (just before a hit: parry, then attack to run it through) · T: spawn enemy · H: show hitboxes · scroll: zoom',
+    help: 'mouse: look (click to capture, Esc to free) · WASD: walk · Shift: run · tap Space: dodge roll · hold Space: jump, grab a ledge and climb (S: let go) · Q: lock on · R: drink Aether · click / J: attack (keep pressing to combo, hold to charge a thrust) · right click / K: block (just before a hit: parry, then attack to run it through) · T: call Guts here · H: show hitboxes · scroll: zoom',
   },
 };
 
@@ -73,7 +73,7 @@ export function createViews({ scene, domElement, figure, player, input, mouse })
     input.setActive(mode === 'play' || mode === 'map', mode === 'play');
     figure.root.visible = mode !== 'walk';
     marker.visible = mode === 'map';
-    scene.fog.density = mode === 'map' ? 0 : fogDensity; // from 200 m up it would hide everything
+    scene.fog.density = { map: 0, orbit: fogDensity * 0.3 }[mode] ?? fogDensity; // from high up it would hide everything
     listeners.forEach((listener) => listener(mode));
   }
 

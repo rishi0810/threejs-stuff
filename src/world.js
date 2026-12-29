@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HALF, LAKE, getTerrainHeight } from './world/terrain.js';
 import { landmarks, placeInWorld } from './world/landmarks.js';
-import { TREES } from './world/scatter.js';
+import { LOGS, ROCKS, STUMPS, TREES } from './world/scatter.js';
 
 /**
  * What the player can stand on, bump into and climb. Built from the layout in world/landmarks.js,
@@ -17,7 +17,7 @@ function box(x, z, yaw, width, depth, height) {
 }
 
 /** Boxes with ledges to climb: just the training container for now. */
-export const BOXES = [box(22, -22, 0.2, 7.2, 3, 3.4)];
+export const BOXES = [box(22, -22, 0.2, 6.1, 2.44, 2.6)];
 
 const solids = landmarks.flatMap((landmark) => landmark.colliders.map((c) => ({
   ...placeInWorld(landmark, c.x, c.z),
@@ -32,7 +32,9 @@ const PLATFORMS = [...BOXES, ...solids.filter((s) => s.walkable)];
 const BLOCK_BOXES = [...PLATFORMS, ...solids.filter((s) => !s.walkable && !s.radius)];
 const BLOCK_ROUND = [
   ...solids.filter((s) => s.radius),
-  ...TREES.map(({ x, z, scale }) => ({ x, z, radius: 0.32 * scale, top: 12 })),
+  ...TREES.map(({ x, z, scale }) => ({ x, z, radius: 0.26 * scale, top: 20 })),
+  ...[...ROCKS, ...STUMPS].map(({ x, z, radius }) => ({ x, z, radius, top: 20 })), // nothing to stand on: they're too uneven
+  ...LOGS.flatMap(({ blocks }) => blocks), // low enough to jump over
 ];
 
 const rotate = (x, z, yaw) => [x * Math.cos(yaw) + z * Math.sin(yaw), z * Math.cos(yaw) - x * Math.sin(yaw)];

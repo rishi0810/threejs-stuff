@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BODY } from './figure.js';
+import { BODY, SIZE } from './figure.js';
 import { ATTACKS, CHARGE, THRUST } from './attacks.js';
 import { RIPOSTE } from './riposte.js';
 import { COST } from './stamina.js';
@@ -89,8 +89,8 @@ export function createCombat(figure, gait, stamina, isHeld = () => false) {
 
     const carry = (speed * CARRY_TIME) / 2;
     const { step } = attack;
-    const advance = Array.isArray(step?.advance) ? lerp(...step.advance, power) : step?.advance ?? 0;
-    const lunge = Math.max(advance - carry * 0.6, Math.min(advance, 0.2));
+    const advance = SIZE * (Array.isArray(step?.advance) ? lerp(...step.advance, power) : step?.advance ?? 0);
+    const lunge = Math.max(advance - carry * 0.6, Math.min(advance, 0.2 * SIZE));
     const travelAt = (t) => {
       const c = Math.min(t, CARRY_TIME);
       return (step ? lunge * smoothstep(t, step.from, step.to + 0.08) : 0)

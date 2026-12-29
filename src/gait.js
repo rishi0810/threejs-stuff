@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BODY } from './figure.js';
+import { BODY, PACE, SIZE } from './figure.js';
 import { groundAt } from './world.js';
 
 /**
@@ -17,18 +17,21 @@ const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
 const { clamp, lerp, smoothstep, damp } = THREE.MathUtils;
 const LEG = BODY.thigh + BODY.shank;
+// The foot in world lengths; the leg stays in the figure's own, see SIZE.
+const FOOT = { ballZ: BODY.ballZ * SIZE, heelZ: BODY.heelZ * SIZE, ankleHeight: BODY.ankleHeight * SIZE };
 
 export const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const wave = (phase, peak) => Math.cos(TAU * (phase - peak));
 
 /** drift: direction of travel relative to where the body faces; 0 = forwards, pi = backwards. */
-export function gaitParams(speed, turnRate = 0, drift = 0) {
-  // People break into a run near Froude number v^2/(g*leg) = 0.5, about 2.6 units/s at this size.
+export function gaitParams(worldSpeed, turnRate = 0, drift = 0) {
+  const speed = worldSpeed / PACE; // the numbers below are for the size it was modelled at
+  // People break into a run near Froude number v^2/(g*leg) = 0.5, about 2.6 m/s at that size.
   const run = smoothstep(speed, 2.5, 3.6);
-  const walkCadence = 0.86 * Math.pow(Math.max(speed, 0.5) / 1.8, 0.6);
+  const walkCadence = 0.8 * Math.pow(Math.max(speed, 0.5) / 1.8, 0.6);
   const sprint = smoothstep(speed, 4, 7); // faster running: quicker steps, less time on the ground
   const turning = 1 + Math.abs(turnRate) * lerp(0.22, 0, smoothstep(speed, 0.5, 2.5)); // quick steps to turn
-  const cadence = lerp(lerp(1.2, walkCadence, smoothstep(speed, 0, 0.9)) * turning, lerp(1.15, 1.5, sprint), run)
+  const cadence = (1 / PACE) * lerp(lerp(1.2, walkCadence, smoothstep(speed, 0, 0.9)) * turning, lerp(1.15, 1.5, sprint), run)
     * (1 + Math.abs(Math.sin(drift)) + 0.15 * Math.max(-Math.cos(drift), 0)); // strides/s; shorter steps sideways and back
   const duty = lerp(0.62 - 0.03 * smoothstep(speed, 1.8, 2.5), lerp(0.34, 0.27, sprint), run); // share of the stride spent on the ground
   const lead = lerp(lerp(0.41, 0.37, run), 0.5, Math.abs(Math.sin(drift))); // share of the stance spent with the foot ahead of the hip
@@ -48,8 +51,8 @@ export function createGait(figure) {
     liftPhase: 0, liftPitch: 0,
     from: { x: 0, z: 0, yaw: 0 },
     foot: {
-      x: root.position.x + Math.cos(root.rotation.y) * sign * 0.15,
-      z: root.position.z - Math.sin(root.rotation.y) * sign * 0.15,
+      x: root.position.x + Math.cos(root.rotation.y) * sign * 0.15 * SIZE,
+      z: root.position.z - Math.sin(root.rotation.y) * sign * 0.15 * SIZE,
       yaw: root.rotation.y + sign * 0.15,
     }, // point under the ankle
     pitch: 0, // + = heel raised, - = toes raised
@@ -82,7 +85,7 @@ export function createGait(figure) {
     const facing = yaw + turnRate * ahead;
     const along = facing + drift;
     // Feet stay further apart going sideways, so they close up instead of crossing.
-    const lateral = leg.sign * lerp(0.15, lerp(0.085, 0.29, Math.abs(Math.sin(drift))), amount);
+    const lateral = SIZE * leg.sign * lerp(0.15, lerp(0.085, 0.29, Math.abs(Math.sin(drift))), amount);
     out.x = position.x + Math.sin(course) * speed * ahead + Math.sin(along) * forward + Math.cos(facing) * lateral;
     out.z = position.z + Math.cos(course) * speed * ahead + Math.cos(along) * forward - Math.sin(facing) * lateral;
     out.yaw = facing + leg.sign * lerp(0.15, 0.09, amount);
@@ -101,7 +104,7 @@ export function createGait(figure) {
   function misplacement(leg, motion) {
     placement(leg, motion, 0, 0, spot);
     return Math.max(
-      Math.hypot(leg.foot.x - spot.x, leg.foot.z - spot.z) / 0.08,
+      Math.hypot(leg.foot.x - spot.x, leg.foot.z - spot.z) / (0.08 * SIZE),
       Math.abs(wrapAngle(leg.foot.yaw - spot.yaw)) / 0.35,
     );
   }
@@ -137,10 +140,10 @@ export function createGait(figure) {
       leg.foot.z = lerp(leg.from.z, spot.z, s);
       leg.foot.yaw = leg.from.yaw + wrapAngle(spot.yaw - leg.from.yaw) * s;
 
-      const stepSize = Math.hypot(spot.x - leg.from.x, spot.z - leg.from.z)
+      const stepSize = Math.hypot(spot.x - leg.from.x, spot.z - leg.from.z) / SIZE
         + Math.abs(wrapAngle(spot.yaw - leg.from.yaw)) * 0.4;
       const arc = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.75)), 1.3);
-      leg.lift = arc * lerp(0.085, 0.42, run) * clamp(stepSize / 0.4, 0, 1);
+      leg.lift = SIZE * arc * lerp(0.085, 0.42, run) * clamp(stepSize / 0.4, 0, 1);
 
       const toeUp = lerp(20, 5, run) * DEG * amount * onward;
       leg.toeBend = 1 - smoothstep(t, 0, 0.3);
@@ -177,22 +180,22 @@ export function createGait(figure) {
     const ahead = dx * sin + dz * cos;
     const out = leg.sign * (dx * cos - dz * sin);
     const sideways = Math.abs(Math.sin(drift));
-    const stride = clamp((motion.speed * gait.duty * 0.68) / gait.cadence, 0.2, 0.85);
+    const stride = clamp((motion.speed * gait.duty * 0.68) / gait.cadence, 0.2 * SIZE, 0.85 * SIZE);
     const ease = 1 - Math.exp(-22 * dt);
     const a = ahead + (clamp(ahead, -stride, stride) - ahead) * ease;
-    const o = out + (clamp(out, lerp(0.03, -0.1, sideways), lerp(0.24, 0.75, sideways)) - out) * ease;
+    const o = out + (clamp(out, SIZE * lerp(0.03, -0.1, sideways), SIZE * lerp(0.24, 0.75, sideways)) - out) * ease;
     leg.foot.x = motion.position.x + sin * a + cos * o * leg.sign;
     leg.foot.z = motion.position.z + cos * a - sin * o * leg.sign;
   }
 
   function pivotOnBall(foot, yaw) {
-    foot.x += (Math.sin(foot.yaw) - Math.sin(yaw)) * BODY.ballZ;
-    foot.z += (Math.cos(foot.yaw) - Math.cos(yaw)) * BODY.ballZ;
+    foot.x += (Math.sin(foot.yaw) - Math.sin(yaw)) * FOOT.ballZ;
+    foot.z += (Math.cos(foot.yaw) - Math.cos(yaw)) * FOOT.ballZ;
     foot.yaw = yaw;
   }
 
   // --- Attack footwork: one foot steps through, the other drives off its ball ---
-  const MAX_TRAIL = 0.72; // how far behind the body a foot can stay before it drags
+  const MAX_TRAIL = 0.72 * SIZE; // how far behind the body a foot can stay before it drags
   function planFoot(leg, motion, action) {
     const { step, stance } = action.attack;
     const airborne = leg.swinging;
@@ -211,8 +214,8 @@ export function createGait(figure) {
       return;
     }
     // The supporting foot stays put unless it's in the air or somewhere it can't support from.
-    const dx = leg.foot.x - motion.position.x;
-    const dz = leg.foot.z - motion.position.z;
+    const dx = (leg.foot.x - motion.position.x) / SIZE;
+    const dz = (leg.foot.z - motion.position.z) / SIZE;
     const forward = dx * Math.sin(motion.yaw) + dz * Math.cos(motion.yaw);
     const outward = leg.sign * (dx * Math.cos(motion.yaw) - dz * Math.sin(motion.yaw));
     if (airborne || forward < -0.3 || forward > 0.55 || outward < 0.05 || outward > 0.35) {
@@ -223,12 +226,12 @@ export function createGait(figure) {
   // In a held stance the feet shuffle round, one at a time, to stay under a turning body.
   function keepStance(leg, motion, action) {
     const target = action.attack.stance[leg.side];
-    const left = action.travelAt(action.time + 0.18) - action.travelAt(action.time) + target.z;
-    const side = leg.sign * target.x;
+    const left = action.travelAt(action.time + 0.18) - action.travelAt(action.time) + target.z * SIZE;
+    const side = leg.sign * target.x * SIZE;
     const x = motion.position.x + Math.sin(motion.yaw) * left + Math.cos(motion.yaw) * side;
     const z = motion.position.z + Math.cos(motion.yaw) * left - Math.sin(motion.yaw) * side;
     const turn = wrapAngle(motion.yaw + leg.sign * target.yaw * DEG - leg.foot.yaw);
-    return Math.max(Math.hypot(leg.foot.x - x, leg.foot.z - z) / 0.12, Math.abs(turn) / 0.35);
+    return Math.max(Math.hypot(leg.foot.x - x, leg.foot.z - z) / (0.12 * SIZE), Math.abs(turn) / 0.35);
   }
 
   function stepLegInAttack(leg, motion, action) {
@@ -248,8 +251,8 @@ export function createGait(figure) {
     if (plan && time >= plan.from) {
       const t = clamp((time - plan.from) / (plan.to - plan.from), 0, 1);
       const s = t * t * (3 - 2 * t);
-      const left = action.travelAt(Math.max(plan.to, time)) - action.travelAt(time) + plan.target.z;
-      const side = leg.sign * plan.target.x;
+      const left = action.travelAt(Math.max(plan.to, time)) - action.travelAt(time) + plan.target.z * SIZE;
+      const side = leg.sign * plan.target.x * SIZE;
       const sin = Math.sin(motion.yaw);
       const cos = Math.cos(motion.yaw);
       const x = motion.position.x + sin * left + cos * side;
@@ -258,7 +261,7 @@ export function createGait(figure) {
       leg.foot.x = lerp(plan.start.x, x, s);
       leg.foot.z = lerp(plan.start.z, z, s);
       leg.foot.yaw = plan.start.yaw + wrapAngle(yaw - plan.start.yaw) * s;
-      leg.lift = plan.lift * (1 - s) + Math.sin(Math.PI * t) * 0.1;
+      leg.lift = plan.lift * (1 - s) + Math.sin(Math.PI * t) * 0.1 * SIZE;
       // Push off the toes, land on the heel, then roll flat.
       leg.pitch = plan.pitch * (1 - s) + (Math.sin(Math.PI * Math.min(t * 1.5, 1)) * 30 - 10 * smoothstep(t, 0.6, 1)) * DEG;
       leg.toeBend = 1 - s;
@@ -310,18 +313,18 @@ export function createGait(figure) {
     if (leg.groundY !== null && Math.abs(leg.groundY - groundY) > 0.08) leg.stepUp += leg.groundY - groundY;
     leg.groundY = groundY;
     leg.stepUp = damp(leg.stepUp, 0, 16, dt);
-    let ballY = heightAt(x + fx * BODY.ballZ, z + fz * BODY.ballZ);
-    let heelY = heightAt(x - fx * BODY.heelZ, z - fz * BODY.heelZ);
+    let ballY = heightAt(x + fx * FOOT.ballZ, z + fz * FOOT.ballZ);
+    let heelY = heightAt(x - fx * FOOT.heelZ, z - fz * FOOT.heelZ);
     // Half over the edge of a step: stay level rather than tipping.
     if (Math.abs(ballY - heelY) > 0.15) ballY = heelY = groundY;
     ballY += leg.stepUp;
     heelY += leg.stepUp;
-    const slope = Math.atan2(ballY - heelY, BODY.ballZ + BODY.heelZ);
+    const slope = Math.atan2(ballY - heelY, FOOT.ballZ + FOOT.heelZ);
     const angle = leg.pitch - slope;
     const onBall = leg.pitch > 0;
-    const pivotZ = onBall ? BODY.ballZ : -BODY.heelZ;
-    const along = pivotZ + BODY.ankleHeight * Math.sin(angle) - pivotZ * Math.cos(angle);
-    const up = BODY.ankleHeight * Math.cos(angle) + pivotZ * Math.sin(angle);
+    const pivotZ = onBall ? FOOT.ballZ : -FOOT.heelZ;
+    const along = pivotZ + FOOT.ankleHeight * Math.sin(angle) - pivotZ * Math.cos(angle);
+    const up = FOOT.ankleHeight * Math.cos(angle) + pivotZ * Math.sin(angle);
     leg.ankle.set(x + fx * along, (onBall ? ballY : heelY) + leg.lift + up, z + fz * along);
     leg.footQuat.setFromEuler(euler.set(angle, yaw, 0));
   }
@@ -335,22 +338,24 @@ export function createGait(figure) {
     const sway = Math.sin(time * 0.55) * stand;
 
     // Walking vaults over a straight leg (highest mid-stance); running bounces (lowest mid-stance).
-    const bob = lerp(-0.026 * wave(2 * p, 0.12), -0.055 * wave(2 * p, 0.36), run);
+    // A heavy walk: the weight drops onto each foot just after it lands, and is hauled up again.
+    const bob = lerp(-0.034 * wave(2 * p, 0.12) - 0.011 * wave(4 * p, 0.24), -0.055 * wave(2 * p, 0.36), run);
     joints.pelvis.position.set(
-      lerp(0.028, 0.012, run) * wave(p, 0.31) * w + sway * 0.025,
-      BODY.ankleHeight + LEG * 0.999 + (bob - lerp(0.02, 0.08, run)) * w,
+      lerp(0.045, 0.012, run) * wave(p, 0.31) * w + sway * 0.025,
+      BODY.ankleHeight + LEG * 0.999 + (bob - lerp(0.042, 0.08, run)) * w,
       0,
     );
 
-    const list = lerp(4, 5, run) * wave(p, 0.16) * w + sideSlope; // swing-side hip dips
+    const list = lerp(5.5, 5, run) * wave(p, 0.16) * w + sideSlope; // swing-side hip dips
     const turn = -lerp(5, 7, run) * wave(p, 0) * w * onward; // leading hip goes forward
-    const tilt = lerp(3, 8, run) * w * onward;
+    const tilt = lerp(4, 8, run) * w * onward;
     joints.pelvis.rotation.set(tilt * DEG, turn * DEG, list * DEG);
 
     // The spine undoes the pelvis and carries the shoulders the other way.
     const counter = lerp(9, 15, run) * wave(p, 0) * w * onward;
     const flexL = -2 * w + 1 * stand;
-    const flexT = lerp(1, 4, run) * w + breath * 0.8;
+    const nod = 2.2 * wave(2 * p, 0.2) * (1 - run); // the chest gives a little after each step
+    const flexT = (lerp(2, 4, run) + nod) * w + breath * 0.8;
     pose('lumbar', flexL, list * 0.6 + sway * 1.5, counter * 0.35);
     pose('thorax', flexT, list * 0.5, counter * 0.65);
 
@@ -366,7 +371,7 @@ export function createGait(figure) {
       const lag = -wave(p + leg.offset, 0.1);
       const s = leg.side;
       const armed = figure.weapon?.inHand && figure.weapon.side === s;
-      const effort = clamp(motion.speed / 1.8, 0, 1.3) * (armed ? 0.6 : 1);
+      const effort = clamp(motion.speed / (1.8 * PACE), 0, 1.3) * (armed ? 0.6 : 1);
       pose(`clavicle${s}`, swing * lerp(3, 6, run) * w, breath * 0.6 + run * 2);
       pose(
         `shoulder${s}`,
@@ -406,9 +411,9 @@ export function createGait(figure) {
     for (const leg of legs) {
       if (leg.swinging) continue;
       joints[`hip${leg.side}`].getWorldPosition(hipPos);
-      const flat = Math.hypot(hipPos.x - leg.ankle.x, hipPos.z - leg.ankle.z);
+      const flat = Math.hypot(hipPos.x - leg.ankle.x, hipPos.z - leg.ankle.z) / SIZE;
       const reach = Math.sqrt(Math.max((LEG * 0.997) ** 2 - flat * flat, 0.5));
-      need = Math.max(need, hipPos.y - (leg.ankle.y + reach));
+      need = Math.max(need, (hipPos.y - leg.ankle.y) / SIZE - reach);
     }
     drop = damp(drop, Math.min(need, 0.35), 18, dt);
     joints.pelvis.position.y -= drop;
@@ -430,7 +435,7 @@ export function createGait(figure) {
     const knee = joints[`knee${leg.side}`];
     hip.getWorldPosition(hipPos);
     joints.pelvis.getWorldQuaternion(inv).invert();
-    toAnkle.copy(leg.ankle).sub(hipPos).applyQuaternion(inv);
+    toAnkle.copy(leg.ankle).sub(hipPos).applyQuaternion(inv).divideScalar(SIZE);
 
     // Ease into full extension instead of snapping the knee straight.
     let d = toAnkle.length();
@@ -475,11 +480,11 @@ export function createGait(figure) {
     drift = motion.drift ?? 0;
     onward = damp(onward, Math.cos(drift), 10, dt);
     const gait = gaitParams(motion.speed, clamp(motion.turnRate, -4, 4), drift);
-    amount = damp(amount, smoothstep(motion.speed, 0.05, 1.4), 9, dt);
+    amount = damp(amount, smoothstep(motion.speed / PACE, 0.05, 1.4), 9, dt);
     runStyle = damp(runStyle, gait.run, 6, dt);
 
     // Hitch the uphill hip when standing or walking across a slope.
-    const across = 0.3;
+    const across = 0.3 * SIZE;
     const cx = Math.cos(motion.yaw) * across;
     const cz = -Math.sin(motion.yaw) * across;
     const { x, z } = motion.position;
@@ -538,7 +543,7 @@ export function createGait(figure) {
     onward = Math.cos(drift);
     const { duty } = gaitParams(motion.speed);
     phase = leadSide === 'L' ? 0.02 : 0.52;
-    amount = smoothstep(motion.speed, 0.05, 1.4);
+    amount = smoothstep(motion.speed / PACE, 0.05, 1.4);
     drop = 0;
     attackId = 0;
     carry = 0;

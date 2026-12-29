@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BODY } from './figure.js';
+import { BODY, SIZE } from './figure.js';
 import { makeTrack } from './track.js';
 
 /**
@@ -7,14 +7,14 @@ import { makeTrack } from './track.js';
  *
  * Everything is laid out relative to the ledge: y up from its top, z into the wall, x to the
  * climber's left. Hands and feet are pinned there and the arms and legs solved to reach them,
- * so the same motion works for a ledge of any height.
+ * so the same motion works for a ledge of any height. Lengths are the figure's own, see SIZE.
  */
 const DEG = Math.PI / 180;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const STAND = BODY.ankleHeight + BODY.thigh + BODY.shank;
 
 /** How far the feet are below the ledge while hanging: grab once the ledge is this close. */
-export const HANG = 3.04;
+export const HANG = 3.04 * SIZE;
 export const CLIMB_TIME = 1.5;
 const HAND_SPREAD = 0.31;
 
@@ -60,9 +60,9 @@ export function createClimb(figure, gait) {
   }
 
   const fromLedge = (out, x, y, z) => out.set(
-    ledge.x + Math.cos(ledge.yaw) * x + Math.sin(ledge.yaw) * z,
-    ledge.y + y,
-    ledge.z - Math.sin(ledge.yaw) * x + Math.cos(ledge.yaw) * z,
+    ledge.x + (Math.cos(ledge.yaw) * x + Math.sin(ledge.yaw) * z) * SIZE,
+    ledge.y + y * SIZE,
+    ledge.z + (Math.cos(ledge.yaw) * z - Math.sin(ledge.yaw) * x) * SIZE,
   );
 
   // --- Two-bone arm: put the wrist on a point, elbow towards `pole`, then orient the hand ---
@@ -83,7 +83,7 @@ export function createClimb(figure, gait) {
     const elbow = joints[`elbow${side}`];
     shoulder.getWorldPosition(shoulderPos);
     shoulder.parent.getWorldQuaternion(inv).invert();
-    up.copy(shoulderPos).sub(wrist).applyQuaternion(inv);
+    up.copy(shoulderPos).sub(wrist).applyQuaternion(inv).divideScalar(SIZE);
     const a = BODY.upperArm;
     const b = BODY.forearm;
     const d = clamp(up.length(), 0.25, (a + b) * 0.998);

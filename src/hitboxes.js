@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { BODY } from './figure.js';
+import { BODY, SIZE } from './figure.js';
 import { SHIELD_RADIUS } from './shield.js';
 import { BLADE } from './sword.js';
 
 /**
  * What a blade can hit. Every part is a pill: a line between two points on the skeleton, with a
- * radius. They follow the joints, so they fit whatever pose the body is in.
+ * radius (in the figure's own lengths, see SIZE). They follow the joints, so they fit whatever pose the body is in.
  */
 const LIMBS = (side) => [
   { name: `upperArm${side}`, from: [`shoulder${side}`], to: [`elbow${side}`], radius: 0.085 },
@@ -18,20 +18,20 @@ const PARTS = [
   ...LIMBS('L'),
   ...LIMBS('R'),
 ];
-const WEAPON_RADIUS = 0.035;
+const WEAPON_RADIUS = 0.035 * SIZE;
 const SHIELD = { from: [0, 0.1, 0], to: [0, -0.1, 0], radius: 0.24 }; // in the shield's own space
-const STEP = 0.06; // how finely a swing is swept, so it can't jump past a limb between frames
+const STEP = 0.06 * SIZE; // how finely a swing is swept, so it can't jump past a limb between frames
 
 /** The pills of one figure: its parts, `weapon`, and `blocker`: what stops blades in a guard. Call update() after it's posed. */
 export function createHitboxes(figure) {
   const pill = ({ name, from, to, radius }) => {
     const end = ([joint, x = 0, y = 0, z = 0]) => ({ joint: figure.joints[joint], offset: new THREE.Vector3(x, y, z) });
-    return { name, radius, line: new THREE.Line3(), ends: [end(from), end(to)] };
+    return { name, radius: radius * SIZE, line: new THREE.Line3(), ends: [end(from), end(to)] };
   };
   const parts = PARTS.map(pill);
   const weapon = { name: 'weapon', radius: WEAPON_RADIUS, line: new THREE.Line3() };
 
-  const shield = figure.shield && { name: 'shield', radius: SHIELD.radius, line: new THREE.Line3() };
+  const shield = figure.shield && { name: 'shield', radius: SHIELD.radius * SIZE, line: new THREE.Line3() };
 
   function update() {
     figure.root.updateMatrixWorld(true);
@@ -40,8 +40,9 @@ export function createHitboxes(figure) {
       b.joint.localToWorld(line.end.copy(b.offset));
     }
     const { object } = figure.weapon;
-    object.localToWorld(weapon.line.start.set(0, 0, BLADE.start));
-    object.localToWorld(weapon.line.end.set(0, 0, BLADE.start + BLADE.length));
+    const { start, length } = object.userData.blade ?? BLADE;
+    object.localToWorld(weapon.line.start.set(0, 0, start));
+    object.localToWorld(weapon.line.end.set(0, 0, start + length));
     if (shield) {
       figure.shield.object.localToWorld(shield.line.start.set(...SHIELD.from));
       figure.shield.object.localToWorld(shield.line.end.set(...SHIELD.to));

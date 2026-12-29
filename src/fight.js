@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SIZE } from './figure.js';
 import { createHitboxes, meetingPoint, sweep } from './hitboxes.js';
 import { MOB, createMob } from './mob.js';
 import { TIMES } from './riposte.js';
@@ -14,24 +15,32 @@ const LIMB_DAMAGE = 0.7; // share of the damage when only an arm or leg is hit
 const GUARD_ARC = 1.2; // rad either side of straight ahead that a guard covers
 const BROKEN_BONUS = 1.3; // damage while reeling from a broken guard
 const CRITICAL = 90; // damage of a riposte
-const RIPOSTE_REACH = 3.2;
+const RIPOSTE_REACH = 3.2 * SIZE;
 const RIPOSTE_ARC = 1.2; // rad either side of straight ahead
 const HEAVY = 30; // this much damage knocks further back
 const RESPAWN_DELAY = 2.6;
+const RETURNS = 14; // seconds after its body has gone before the enemy is back at its post
+const ELBOW_ROOM = 7; // m the hero must be from there
+const RAGE_BELOW = 0.4; // share of its health
+const RECOVERY = 80; // health/s once it has given up the chase
 const REMAINS = 3; // seconds a body lies there
 const FLASH = 0.22;
 const GLOW = 0.9; // after healing
 const { clamp, lerp } = THREE.MathUtils;
 
-/** Health, sword hits and the enemy: everything between the hero and whoever they're fighting. */
-export function createFight({ scene, player, figure, bodies, spawn, inventory }) {
+/**
+ * Health, sword hits and the enemy: everything between the hero and whoever they're fighting.
+ * lair: { x, z, yaw }, where the enemy waits and comes back to.
+ */
+export function createFight({ scene, player, figure, bodies, spawn, inventory, lair, enemyModel = null }) {
   const fighter = (body, fig, stats) => ({
     body, figure: fig, stats, maxHealth: stats.health, health: stats.health, deadFor: 0, flash: 0, glow: 0,
     hitboxes: createHitboxes(fig), blade: null, swing: 0, landed: true, live: false, owed: null,
     maxPoise: stats.poise, poise: stats.poise, sinceHit: Infinity, parried: false, lastHit: null, // lastHit: name of the pill
   });
   const hero = fighter(player, figure, HERO);
-  let enemy = null; // { ...fighter, mob }
+  let enemy = null; // { ...fighter, mob, called }; called: brought in by spawnEnemy()
+  let gone = 0; // seconds without one
   const sparks = createSparks(scene);
   const listeners = [];
   // For the numbers and callouts on screen; only what happens to the enemy is reported.
@@ -141,6 +150,7 @@ export function createFight({ scene, player, figure, bodies, spawn, inventory })
     if (target === enemy) onHit({ amount: damage, kind: guarded ? 'blocked' : 'hit', point: contact.point });
     target.sinceHit = 0;
     target.lastHit = part;
+    if (target === enemy) enemy.mob.wake();
     const blow = { yaw: Math.atan2(b.x - a.x, b.z - a.z), twist, heavy: amount >= HEAVY };
     attacker.owed = damage < full ? { damage: full - damage, blow } : null;
     if (target.health <= 0) target.body.die(blow);
@@ -234,16 +244,24 @@ export function createFight({ scene, player, figure, bodies, spawn, inventory })
     return null;
   }
 
-  /** Bring in an enemy and start the fight on full health. False if there's no room here. */
-  function spawnEnemy() {
-    if (hero.body.dead || (enemy && !enemy.body.dead)) return false;
-    const spot = findSpot();
-    if (!spot) return false;
+  function placeEnemy(spot, called = false) {
     removeEnemy();
-    const mob = createMob(spot, bodies);
-    enemy = Object.assign(fighter(mob.body, mob.figure, MOB), { mob });
+    gone = 0;
+    const mob = createMob(spot, bodies, enemyModel);
+    enemy = Object.assign(fighter(mob.body, mob.figure, MOB), { mob, called });
     bodies.push(mob.body);
     scene.add(mob.figure.root);
+    mob.update(1 / 60, null); // into its stance
+  }
+  placeEnemy(lair);
+
+  /** Call the enemy here and start the fight on full health. False if there's no room, or it's fighting already. */
+  function spawnEnemy() {
+    if (hero.body.dead || (enemy && !enemy.body.dead && enemy.mob.engaged)) return false;
+    const spot = findSpot();
+    if (!spot) return false;
+    placeEnemy(spot, true);
+    enemy.mob.wake();
     hero.health = hero.maxHealth;
     hero.poise = hero.maxPoise;
     player.stamina.refill();
@@ -274,15 +292,31 @@ export function createFight({ scene, player, figure, bodies, spawn, inventory })
         player.stamina.refill();
         inventory.refill();
         player.teleport(spawn.x, spawn.z, spawn.yaw);
-        removeEnemy();
+        placeEnemy(lair);
         changed();
       }
     }
     recoverPoise(hero, dt);
-    if (!enemy || !fighting) return;
+    if (!fighting) {
+      if (enemy && !enemy.body.dead && !enemy.mob.engaged) enemy.mob.update(dt, null);
+      return;
+    }
+    if (!enemy) {
+      gone += dt;
+      if (gone < RETURNS || Math.hypot(player.position.x - lair.x, player.position.z - lair.z) < ELBOW_ROOM) return;
+      placeEnemy(lair);
+      changed();
+    }
 
     runThrough();
+    const wasEngaged = enemy.mob.engaged;
+    enemy.mob.raging = enemy.health < enemy.maxHealth * RAGE_BELOW;
     enemy.mob.update(dt, player);
+    if (!enemy.mob.engaged && !enemy.body.dead) {
+      enemy.health = Math.min(enemy.health + RECOVERY * dt, enemy.maxHealth);
+      if (enemy.called && !hero.body.dead) placeEnemy(lair); // left behind: back to its post
+    }
+    if (enemy.mob.engaged !== wasEngaged) changed();
     recoverPoise(enemy, dt);
     swing(hero, enemy);
     swing(enemy, hero);

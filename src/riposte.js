@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { THRUST } from './attacks.js';
-import { BODY } from './figure.js';
+import { BODY, SIZE } from './figure.js';
 import { BLADE } from './sword.js';
 import { wrapAngle } from './gait.js';
 import { collide, groundAt } from './world.js';
@@ -15,8 +15,8 @@ const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 
 /** In seconds from the start. in: the point reaches the chest. pull: it starts back out. out: it's clear. */
 export const TIMES = { in: 0.38, pull: 1.14, out: 1.33 };
-export const DISTANCE = 2.35; // between the two when the point goes in
-const DEPTH = [0.45, 0.72]; // blade past the middle of the chest: as it goes in, and pressed down
+export const DISTANCE = 2.35 * SIZE; // between the two when the point goes in
+const DEPTH = [0.45 * SIZE, 0.72 * SIZE]; // blade past the middle of the chest: as it goes in, and pressed down
 
 const thrustKey = (index, at) => ({ ...THRUST.keys[index], at });
 export const RIPOSTE = {
@@ -168,7 +168,7 @@ export function createFelled(figure) {
   function lie(motion, flat, bend, curl) {
     apply(bend, curl, flat, 1);
     const p = root.position;
-    p.y = groundAt(p.x, p.z, p.y + 0.3) + 0.15 * flat;
+    p.y = groundAt(p.x, p.z, p.y + 0.3) + 0.15 * SIZE * flat;
     root.rotation.set(-flat * 90 * DEG, motion.yaw, 0);
   }
 
@@ -192,9 +192,9 @@ export function createFelled(figure) {
     const grip = 1 - Math.exp(-dt * lerp(8, 60, smoothstep(time, 0, 0.12))); // takes hold over a moment
     p.x += (spot.x - chest.x) * grip;
     p.z += (spot.z - chest.z) * grip;
-    collide(p, { x, z }, 0.3);
+    collide(p, { x, z }, 0.3 * SIZE);
     p.y = groundAt(p.x, p.z, p.y);
-    const height = joints.pelvis.position.y + (spot.y - chest.y);
+    const height = joints.pelvis.position.y + (spot.y - chest.y) / SIZE;
     apply(damp(buckle, bendFor(height), 40, dt), lerp(6, 34, smoothstep(time, 0, SLUMP)), 0, pressed);
   }
 
@@ -204,5 +204,5 @@ export function createFelled(figure) {
 /** How far to charge the step (see `advance`) so the two end up DISTANCE apart. */
 export function stepFor(distance) {
   const [least, most] = RIPOSTE.step.advance;
-  return clamp((distance - DISTANCE - least) / (most - least), 0, 1);
+  return clamp(((distance - DISTANCE) / SIZE - least) / (most - least), 0, 1);
 }
