@@ -34,6 +34,49 @@
       }
       #health::before { background: #d9b98a; transition: transform 0.5s 0.35s ease-out; }
       #health::after { background: #b03a32; transition: transform 0.08s; }
+      #stamina {
+        position: fixed; top: 38px; left: 18px; width: min(240px, 36vw); height: 8px; pointer-events: none;
+        background: #14171ccc; border: 1px solid #ffffff40; border-radius: 3px; overflow: hidden;
+      }
+      #stamina::after {
+        content: ''; position: absolute; inset: 0; background: #6f9a4a;
+        transform-origin: left; transform: scaleX(var(--stamina, 1));
+      }
+      #shield {
+        position: fixed; top: 54px; left: 18px; width: min(180px, 27vw); height: 5px; pointer-events: none;
+        background: #14171ccc; border: 1px solid #ffffff40; border-radius: 3px; overflow: hidden;
+      }
+      #shield::after {
+        content: ''; position: absolute; inset: 0; background: #8fb0d6;
+        transform-origin: left; transform: scaleX(var(--poise, 1));
+      }
+      #shield.broken { animation: shield-broken 0.24s infinite alternate; }
+      @keyframes shield-broken { from { background: #7a2f2a; } to { background: #e8705f; } }
+      #aether {
+        position: fixed; top: 70px; left: 18px; display: flex; align-items: center; gap: 7px; pointer-events: none;
+        padding: 4px 10px 4px 7px; background: #14171ccc; border: 1px solid #ffffff40; border-radius: 5px;
+      }
+      #aether b { color: #fff; font-size: 15px; font-variant-numeric: tabular-nums; }
+      #aether kbd { padding: 0 5px; border: 1px solid #ffffff40; border-radius: 3px; font: inherit; font-size: 11px; }
+      #aether.empty { opacity: 0.5; }
+      #aether.empty svg { filter: grayscale(1); }
+      #popups { position: fixed; inset: 0; overflow: hidden; pointer-events: none; font-family: Georgia, 'Times New Roman', serif; }
+      #popups[hidden], .damage[hidden] { display: none; }
+      .damage { position: absolute; top: 0; left: 0; width: 0; height: 0; display: grid; place-items: center; }
+      .damage span {
+        font-size: 34px; font-weight: 700; line-height: 1; color: #fff6e4; font-variant-numeric: lining-nums;
+        -webkit-text-stroke: 5px #1a1210; paint-order: stroke fill; text-shadow: 0 3px 8px #000a;
+      }
+      .damage.blocked span { font-size: 22px; color: #a9b4c0; }
+      .damage.critical span { font-size: 50px; font-style: italic; color: #ffc24a; -webkit-text-stroke: 7px #4a0f0a; text-shadow: 0 0 26px #ff5a2acc; }
+      .word { position: absolute; top: 0; left: 0; width: 0; height: 0; display: grid; place-items: center; }
+      .word[hidden] { display: none; }
+      .word span {
+        font: 800 25px/1 ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
+        text-transform: capitalize; paint-order: stroke fill; -webkit-text-stroke: 4px #14181fcc;
+      }
+      .word.stagger span { color: #a9dcff; text-shadow: 0 0 10px #3f9be0aa; }
+      .word.riposte span { font-size: 30px; color: #ffb84d; -webkit-text-stroke-color: #43140bcc; text-shadow: 0 0 12px #ff5a2aaa; }
       #died {
         position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
         font-size: 44px; letter-spacing: 0.08em; color: #c0463c; background: #0007; text-shadow: 0 2px 12px #000;
@@ -44,6 +87,16 @@
   <body>
     <canvas id="minimap" role="img" aria-label="Map of the world with your position"></canvas>
     <div id="health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"></div>
+    <div id="stamina" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100"></div>
+    <div id="shield" role="meter" aria-label="Shield" aria-valuemin="0" aria-valuemax="50"></div>
+    <div id="aether">
+      <svg width="16" height="24" viewBox="0 0 16 24" aria-hidden="true">
+        <path d="M6 2h4v6l4 4v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9l4-4z" fill="#bfe6ea33" stroke="#bfe6ea" />
+        <path d="M3.5 13h9v7.5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1z" fill="#3fd0e0" />
+        <path d="M5 1.5h6" stroke="#b98a3e" stroke-width="2" />
+      </svg>
+      <span>Aether</span> <b></b> <kbd>R</kbd>
+    </div>
     <div id="died" role="status" hidden>You died</div>
     <div id="hud">
       <div id="modes" role="group" aria-label="Camera mode"></div>

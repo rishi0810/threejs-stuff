@@ -14,6 +14,7 @@
  *   drive     the back foot: heel lift and outward turn in degrees as it pushes
  *   end       when the next attack may start
  *   hit       when the blade can hurt, how much, and which way it turns whoever it hits (+ = their left)
+ *             poise: how much of that it takes, if not the same as damage
  */
 export const ATTACKS = [
   {
@@ -237,7 +238,7 @@ export const THRUST = {
   aim: { rate: 0, until: 0 },
   still: [3, 4, 9],
   end: 0.92,
-  hit: { from: 0.04, to: 0.24, damage: [30, 55], twist: -1 }, // damage: least to full charge
+  hit: { from: 0.04, to: 0.24, damage: [30, 55], poise: [34, 60], twist: -1 }, // least to full charge
   keys: [
     // hips fire first, arm still loaded
     {

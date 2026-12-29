@@ -224,26 +224,46 @@ export function createFigure() {
     };
   }
 
-  // Move the weapon between hand and back; it glides there over a moment.
-  function stow(stowed) {
-    const { weapon } = figure;
-    if (!weapon || weapon.inHand === !stowed) return;
-    weapon.inHand = !stowed;
-    weapon.target = stowed ? weapon.back : weapon.grip;
-    weapon.target.parent.attach(weapon.object);
-    weapon.from = { position: weapon.object.position.clone(), quaternion: weapon.object.quaternion.clone(), time: 0 };
+  // Strap a shield to the left forearm; its face looks along its own +X.
+  function strap(shield) {
+    shield.position.set(0.07, -BODY.forearm * 0.55, 0);
+    shield.rotation.set(0, 22 * DEG, -20 * DEG); // so that it faces straight ahead in the block pose
+    joints.elbowL.add(shield);
+    figure.shield = {
+      object: shield,
+      inHand: true,
+      grip: { parent: joints.elbowL, position: shield.position.clone(), quaternion: shield.quaternion.clone() },
+      back: {
+        parent: joints.thorax,
+        position: new THREE.Vector3(0, 0.2, -0.2),
+        quaternion: new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2),
+      },
+    };
   }
 
-  function updateWeapon(dt) {
-    const { object, from, target } = figure.weapon ?? {};
-    if (!from) return;
-    from.time += dt;
-    const t = THREE.MathUtils.smoothstep(from.time, 0, 0.25);
-    object.position.lerpVectors(from.position, target.position, t);
-    object.quaternion.slerpQuaternions(from.quaternion, target.quaternion, t);
-    if (t === 1) figure.weapon.from = null;
+  // Move something held between hand and back; it glides there over a moment.
+  function move(item, stowed) {
+    if (!item || item.inHand === !stowed) return;
+    item.inHand = !stowed;
+    item.target = stowed ? item.back : item.grip;
+    item.target.parent.attach(item.object);
+    item.from = { position: item.object.position.clone(), quaternion: item.object.quaternion.clone(), time: 0 };
+  }
+  const stow = (stowed) => move(figure.weapon, stowed);
+  const stowShield = (stowed) => move(figure.shield, stowed);
+
+  function updateHeld(dt) {
+    for (const item of [figure.weapon, figure.shield]) {
+      if (!item?.from) continue;
+      const { object, from, target } = item;
+      from.time += dt;
+      const t = THREE.MathUtils.smoothstep(from.time, 0, 0.25);
+      object.position.lerpVectors(from.position, target.position, t);
+      object.quaternion.slerpQuaternions(from.quaternion, target.quaternion, t);
+      if (t === 1) item.from = null;
+    }
   }
 
-  const figure = { root, joints, pose, hold, stow, updateWeapon, weapon: null, skin: [boneMaterial, jointMaterial] };
+  const figure = { root, joints, pose, hold, strap, stow, stowShield, updateHeld, weapon: null, shield: null, skin: [boneMaterial, jointMaterial] };
   return figure;
 }

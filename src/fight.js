@@ -1,84 +1,210 @@
 import * as THREE from 'three';
-import { BLADE } from './sword.js';
-import { createMob } from './mob.js';
+import { createHitboxes, meetingPoint, sweep } from './hitboxes.js';
+import { MOB, createMob } from './mob.js';
+import { TIMES } from './riposte.js';
+import { wrapAngle } from './gait.js';
+import { createSparks } from './sparks.js';
 import { clearFraction, collide, groundAt } from './world.js';
 
-const BODY_RADIUS = 0.27; // how close the blade must pass to the middle of the body
-const HERO_HEALTH = 100;
-const MOB_HEALTH = 90;
+// Poise: `armor` has it soak up every hit, so nothing staggers until it's gone. Without, only what's
+// blocked wears it down. An attack that takes the last of it breaks the guard. leak: share of the
+// damage that gets through a block. delay: seconds without being hit before poise comes back.
+const HERO = { health: 100, poise: 50, armor: false, leak: 0, delay: 2.5, regen: 20 };
+const LIMB_DAMAGE = 0.7; // share of the damage when only an arm or leg is hit
+const GUARD_ARC = 1.2; // rad either side of straight ahead that a guard covers
+const BROKEN_BONUS = 1.3; // damage while reeling from a broken guard
+const CRITICAL = 90; // damage of a riposte
+const RIPOSTE_REACH = 3.2;
+const RIPOSTE_ARC = 1.2; // rad either side of straight ahead
 const HEAVY = 30; // this much damage knocks further back
 const RESPAWN_DELAY = 2.6;
 const REMAINS = 3; // seconds a body lies there
 const FLASH = 0.22;
+const GLOW = 0.9; // after healing
 const { clamp, lerp } = THREE.MathUtils;
 
 /** Health, sword hits and the enemy: everything between the hero and whoever they're fighting. */
-export function createFight({ scene, player, figure, bodies, spawn }) {
-  const fighter = (body, fig, maxHealth) => ({
-    body, figure: fig, maxHealth, health: maxHealth, deadFor: 0, flash: 0, blade: null, swing: 0, landed: true,
+export function createFight({ scene, player, figure, bodies, spawn, inventory }) {
+  const fighter = (body, fig, stats) => ({
+    body, figure: fig, stats, maxHealth: stats.health, health: stats.health, deadFor: 0, flash: 0, glow: 0,
+    hitboxes: createHitboxes(fig), blade: null, swing: 0, landed: true, live: false, owed: null,
+    maxPoise: stats.poise, poise: stats.poise, sinceHit: Infinity, parried: false, lastHit: null, // lastHit: name of the pill
   });
-  const hero = fighter(player, figure, HERO_HEALTH);
+  const hero = fighter(player, figure, HERO);
   let enemy = null; // { ...fighter, mob }
+  const sparks = createSparks(scene);
   const listeners = [];
+  // For the numbers and callouts on screen; only what happens to the enemy is reported.
+  let onHit = () => {};
+  let onCallout = () => {};
   const changed = () => listeners.forEach((listener) => listener());
 
-  // --- Hits: sweep the blade from where it was last frame past the other's hips-to-head line ---
-  const line = new THREE.Line3();
-  const from = new THREE.Vector3();
-  const point = new THREE.Vector3();
-  const nearest = new THREE.Vector3();
-  function bladeTouches(before, now, target) {
-    const { pelvis, head } = target.figure.joints;
-    target.figure.root.updateMatrixWorld(true);
-    pelvis.getWorldPosition(line.start);
-    head.localToWorld(line.end.set(0, 0.12, 0));
-    const travelled = Math.max(before[0].distanceTo(now[0]), before[1].distanceTo(now[1]));
-    const steps = Math.ceil(travelled / 0.12) || 1;
-    for (let i = 1; i <= steps; i++) {
-      for (let j = 0; j <= 6; j++) {
-        from.lerpVectors(before[0], before[1], j / 6);
-        point.lerpVectors(now[0], now[1], j / 6);
-        point.lerpVectors(from, point, i / steps);
-        line.closestPointToPoint(point, true, nearest);
-        if (nearest.distanceTo(point) < BODY_RADIUS) return true;
-      }
-    }
-    return false;
+  function inFront(attacker, target) {
+    const a = attacker.body.position;
+    const { position: b, motion } = target.body;
+    return Math.abs(wrapAngle(Math.atan2(a.x - b.x, a.z - b.z) - motion.yaw)) < GUARD_ARC;
   }
 
+  // --- Hits: see hitboxes.js ---
   function swing(attacker, target) {
     const { action } = attacker.body.combat;
+    attacker.live = false;
     if (!action?.committed || !action.attack.hit) {
       attacker.blade = null;
       return;
     }
-    attacker.figure.root.updateMatrixWorld(true);
-    const { object } = attacker.figure.weapon;
-    const now = [BLADE.start, BLADE.start + BLADE.length].map((z) => object.localToWorld(new THREE.Vector3(0, 0, z)));
+    const { weapon } = attacker.hitboxes;
+    attacker.hitboxes.update();
     const before = attacker.blade;
-    attacker.blade = now;
+    attacker.blade = weapon.line.clone();
     if (attacker.swing !== action.id) {
       attacker.swing = action.id;
       attacker.landed = false;
+      attacker.owed = null;
     }
     const { hit } = action.attack;
-    if (!before || attacker.landed || !target || target.body.dead) return;
     if (action.time < hit.from || action.time - action.dt > hit.to) return;
-    if (!bladeTouches(before, now, target)) return;
+    attacker.live = !attacker.landed;
+    if (!before || (attacker.landed && !attacker.owed) || !target || target.body.dead || target.body.invulnerable) return;
+    target.hitboxes.update();
+    const { parts, blocker } = target.hitboxes;
+    const reachesBody = () => sweep(before, weapon, parts.filter(({ name }) => name === 'body')) !== null;
+    if (attacker.landed) {
+      // Went through a limb earlier in this swing. If it gets to the body as well, that's the rest.
+      if (reachesBody()) payOwed(attacker, target);
+      return;
+    }
+    // A shield only stops what comes from the front, or swings from behind would reach it through the body.
+    const blocks = (target.body.guarding || target.body.parrying) && (blocker.name !== 'shield' || inFront(attacker, target));
+    const contact = sweep(before, weapon, blocks ? [...parts, blocker] : parts);
+    if (!contact) return;
+    if (contact.part !== blocker.name && reachesBody()) contact.part = 'body';
+    contact.travel = weapon.line.end.clone().sub(before.end);
     attacker.landed = true; // one hit per swing
-    const damage = Array.isArray(hit.damage) ? lerp(...hit.damage, action.power) : hit.damage;
-    hurt(target, damage, attacker, hit.twist);
+    const charged = (value) => (Array.isArray(value) ? lerp(...value, action.power) : value);
+    const damage = charged(hit.damage);
+    hurt(target, damage, charged(hit.poise) ?? damage, attacker, hit.twist, contact);
   }
 
-  function hurt(target, damage, attacker, twist) {
+  function payOwed(attacker, target) {
+    const { damage, blow } = attacker.owed;
+    attacker.owed = null;
     target.health = Math.max(target.health - damage, 0);
-    target.flash = FLASH;
+    target.lastHit = 'body';
+    if (target === enemy) onHit({ amount: damage, rest: true, kind: 'hit', point: target.figure.joints.thorax.getWorldPosition(new THREE.Vector3()) });
+    if (target.health <= 0) target.body.die(blow);
+    changed();
+  }
+
+  // Sparks fly back at the attacker, dragged along by the blade; off a shield, also out past its rim.
+  const direction = new THREE.Vector3();
+  const outward = new THREE.Vector3();
+  function strikeSpark(kind, attacker, target, { point, travel }) {
+    direction.subVectors(attacker.body.position, target.body.position).setY(0).normalize();
+    direction.addScaledVector(travel.normalize(), 0.7);
+    direction.y += 0.5;
+    const { shield } = target.hitboxes;
+    if (shield) direction.add(shield.line.getCenter(outward).sub(point).normalize().multiplyScalar(-1.6));
+    sparks.burst(kind, point, direction.normalize());
+  }
+
+  /**
+   * A guard stops blows from the front, at the cost of poise; when that's gone, the guard breaks.
+   * A shield raised just before the blow lands parries it instead.
+   * See HERO for how poise differs between fighters.
+   */
+  function hurt(target, amount, poiseDamage, attacker, twist, contact) {
+    const { part } = contact;
     const a = attacker.body.position;
     const b = target.body.position;
-    const blow = { yaw: Math.atan2(b.x - a.x, b.z - a.z), twist, heavy: damage >= HEAVY };
-    if (target.health > 0) target.body.stagger(blow);
-    else target.body.die(blow);
+    const { broken, guarding, parrying } = target.body;
+    const covered = part === target.hitboxes.blocker.name || inFront(attacker, target);
+    if (parrying && covered) {
+      // Costs nothing, and leaves the attacker as open as a broken guard would.
+      target.lastHit = part;
+      target.body.parry();
+      attacker.poise = 0;
+      attacker.parried = true;
+      attacker.body.stagger({ yaw: Math.atan2(a.x - b.x, a.z - b.z), twist: -twist, heavy: true, breaks: true });
+      contact.point = meetingPoint(attacker.hitboxes, target.hitboxes);
+      strikeSpark('parry', attacker, target, contact);
+      if (attacker === enemy) onCallout('stagger');
+      changed();
+      return;
+    }
+    const guarded = guarding && covered;
+    if (guarded) contact.point = meetingPoint(attacker.hitboxes, target.hitboxes);
+    const full = amount * (broken ? BROKEN_BONUS : guarded ? target.stats.leak : 1);
+    const damage = guarded || part === 'body' ? full : full * LIMB_DAMAGE; // a blocked hit is small enough already
+    target.health = Math.max(target.health - damage, 0);
+    if (!guarded) target.flash = FLASH;
+    if (target === enemy) onHit({ amount: damage, kind: guarded ? 'blocked' : 'hit', point: contact.point });
+    target.sinceHit = 0;
+    target.lastHit = part;
+    const blow = { yaw: Math.atan2(b.x - a.x, b.z - a.z), twist, heavy: amount >= HEAVY };
+    attacker.owed = damage < full ? { damage: full - damage, blow } : null;
+    if (target.health <= 0) target.body.die(blow);
+    else if (!guarded && !target.stats.armor) target.body.stagger(blow);
+    else if (!broken) {
+      target.poise = Math.max(target.poise - poiseDamage, 0);
+      if (target.poise === 0) {
+        target.body.stagger({ ...blow, breaks: true });
+        strikeSpark('break', attacker, target, contact);
+        if (target === enemy) onCallout('stagger');
+      } else if (guarded) {
+        target.body.block();
+        strikeSpark('block', attacker, target, contact);
+      }
+    }
     changed();
+  }
+
+  // --- Riposte: attacking an enemy that's still reeling from a parry. See riposte.js ---
+  let run = null; // the action in progress, once the blade has gone in
+  player.opening = () => {
+    if (!enemy?.parried || !enemy.body.broken || enemy.body.dead) return null;
+    const { action } = enemy.body.combat;
+    // It has to go on reeling until the point arrives.
+    if (action.time + TIMES.in > action.attack.end) return null;
+    const a = player.position;
+    const b = enemy.body.position;
+    if (a.distanceTo(b) > RIPOSTE_REACH || Math.abs(a.y - b.y) > 0.6) return null;
+    if (Math.abs(wrapAngle(Math.atan2(b.x - a.x, b.z - a.z) - player.motion.yaw)) > RIPOSTE_ARC) return null;
+    return enemy;
+  };
+
+  function runThrough() {
+    const { action } = player.combat;
+    if (!player.riposting || action.time < TIMES.in || action === run || !enemy || enemy.body.dead) return;
+    run = action;
+    enemy.parried = false;
+    enemy.body.fell(hero);
+    enemy.health = Math.max(enemy.health - CRITICAL, 0);
+    enemy.sinceHit = 0;
+    enemy.flash = FLASH;
+    enemy.lastHit = 'body';
+    const { yaw } = player.motion;
+    if (enemy.health <= 0) enemy.body.die({ yaw, twist: 1, heavy: true });
+    const point = enemy.figure.joints.thorax.getWorldPosition(new THREE.Vector3());
+    onHit({ amount: CRITICAL, kind: 'critical', point });
+    onCallout('riposte');
+    sparks.burst('critical', point, new THREE.Vector3(-Math.sin(yaw), 0.5, -Math.cos(yaw)).normalize());
+    changed();
+  }
+
+  inventory.onUse(({ heal }) => {
+    if (!heal || hero.body.dead) return;
+    hero.health = Math.min(hero.health + heal, hero.maxHealth);
+    hero.glow = GLOW;
+    changed();
+  });
+
+  function recoverPoise(target, dt) {
+    target.sinceHit += dt;
+    if (target.body.broken || target.body.felled) return;
+    target.parried = false;
+    if (target.poise === 0) target.poise = target.maxPoise; // back on its feet
+    else if (target.sinceHit > target.stats.delay) target.poise = Math.min(target.poise + target.stats.regen * dt, target.maxPoise);
   }
 
   // --- The enemy ---
@@ -115,22 +241,28 @@ export function createFight({ scene, player, figure, bodies, spawn }) {
     if (!spot) return false;
     removeEnemy();
     const mob = createMob(spot, bodies);
-    enemy = Object.assign(fighter(mob.body, mob.figure, MOB_HEALTH), { mob });
+    enemy = Object.assign(fighter(mob.body, mob.figure, MOB), { mob });
     bodies.push(mob.body);
     scene.add(mob.figure.root);
     hero.health = hero.maxHealth;
+    hero.poise = hero.maxPoise;
+    player.stamina.refill();
     changed();
     return true;
   }
 
   function fade(f, dt) {
     f.flash = Math.max(f.flash - dt, 0);
-    for (const material of f.figure.skin) material.emissive.setRGB(0.75 * (f.flash / FLASH) ** 2, 0, 0);
+    f.glow = Math.max(f.glow - dt, 0);
+    const hurting = 0.75 * (f.flash / FLASH) ** 2;
+    const healing = Math.sin(Math.PI * (f.glow / GLOW)) ** 2;
+    for (const material of f.figure.skin) material.emissive.setRGB(hurting, 0.07 * healing, 0.1 * healing);
   }
 
   /** Call after the hero has moved. fighting: false freezes the enemy, e.g. in the map view. */
   function update(dt, fighting) {
     fade(hero, dt);
+    sparks.update(dt);
     if (enemy) fade(enemy, dt);
 
     if (hero.body.dead) {
@@ -138,14 +270,20 @@ export function createFight({ scene, player, figure, bodies, spawn }) {
       if (hero.deadFor > RESPAWN_DELAY) {
         hero.deadFor = 0;
         hero.health = hero.maxHealth;
+        hero.poise = hero.maxPoise;
+        player.stamina.refill();
+        inventory.refill();
         player.teleport(spawn.x, spawn.z, spawn.yaw);
         removeEnemy();
         changed();
       }
     }
+    recoverPoise(hero, dt);
     if (!enemy || !fighting) return;
 
+    runThrough();
     enemy.mob.update(dt, player);
+    recoverPoise(enemy, dt);
     swing(hero, enemy);
     swing(enemy, hero);
     if (enemy.body.dead) {
@@ -161,6 +299,11 @@ export function createFight({ scene, player, figure, bodies, spawn }) {
   return {
     hero, spawnEnemy, update,
     onChange: (listener) => { listeners.push(listener); },
+    /** Damage to the enemy: { amount, kind, point }, and rest: it's the second part of the last hit. */
+    onHit: (listener) => { onHit = listener; },
+    /** 'stagger' when the enemy's guard breaks or it's parried, 'riposte' when it's run through. */
+    onCallout: (listener) => { onCallout = listener; },
     get enemy() { return enemy; },
+    get fighters() { return enemy ? [hero, enemy] : [hero]; },
   };
 }

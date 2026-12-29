@@ -11,7 +11,7 @@ export const MODES = {
   play: {
     key: 4,
     label: 'Play',
-    help: 'WASD: walk · Shift: run · Space: jump, grab a ledge and climb (S: let go) · click / J: attack (keep pressing to combo, hold to charge a thrust) · drag: look · scroll: zoom',
+    help: 'mouse: look (click to capture, Esc to free) · WASD: walk · Shift: run · tap Space: dodge roll · hold Space: jump, grab a ledge and climb (S: let go) · Q: lock on · R: drink Aether · click / J: attack (keep pressing to combo, hold to charge a thrust) · right click / K: block (just before a hit: parry, then attack to run it through) · T: spawn enemy · H: show hitboxes · scroll: zoom',
   },
 };
 
@@ -19,7 +19,7 @@ export const MODES = {
  * Camera modes. There is one player position: walking in first person moves the figure along, so
  * switching to Play picks up from the same spot.
  */
-export function createViews({ scene, domElement, figure, player, input }) {
+export function createViews({ scene, domElement, figure, player, input, mouse }) {
   const overview = new THREE.PerspectiveCamera(55, 1, 0.5, 600);
   overview.position.set(0, 18, 48);
   const orbit = new OrbitControls(overview, domElement);
@@ -31,7 +31,7 @@ export function createViews({ scene, domElement, figure, player, input }) {
   orbit.update();
 
   const walker = createWalker(domElement);
-  const follow = createFollowCamera(domElement);
+  const follow = createFollowCamera(domElement, mouse);
 
   const map = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 400);
   map.position.set(0, 200, 0);
@@ -55,11 +55,13 @@ export function createViews({ scene, domElement, figure, player, input }) {
   let mode = null;
 
   function setMode(next) {
+    if (next === 'play') mouse.capture();
     if (next === mode || !cameras[next]) return;
     if (mode === 'walk') {
       walker.stop();
       player.teleport(walker.position.x, walker.position.z, walker.yaw, walker.position.y);
     }
+    if (next !== 'play' && next !== 'walk') mouse.release(); // those two look around with it
     mode = next;
     if (mode === 'walk') walker.start(player.position, player.motion.yaw);
     if (mode === 'play') {
@@ -106,7 +108,7 @@ export function createViews({ scene, domElement, figure, player, input }) {
       const { x, y, z } = overview.position;
       overview.position.y = Math.max(y, getTerrainHeight(x, z) + 1);
     } else if (mode === 'play') {
-      follow.update(player.position, dt);
+      follow.update(player.position, dt, player.motion.speed);
     } else if (mode === 'map') {
       marker.position.set(player.position.x, 60, player.position.z);
       marker.rotation.y = player.motion.yaw;

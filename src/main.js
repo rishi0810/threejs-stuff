@@ -3,9 +3,16 @@ import { createWorld, worldRegistry } from './world/index.js';
 import { createFigure } from './figure.js';
 import { createInput } from './input.js';
 import { createPlayer } from './player.js';
+import { createShield } from './shield.js';
 import { createSword } from './sword.js';
 import { MODES, createViews } from './views.js';
+import { createEnemyBar } from './enemybar.js';
+import { createHitboxView } from './hitboxes.js';
 import { createFight } from './fight.js';
+import { createInventory } from './inventory.js';
+import { createLockOn } from './lockon.js';
+import { createMouse } from './mouse.js';
+import { createPopups } from './popups.js';
 import { createMinimap } from './minimap.js';
 
 const SKY = 0x232830;
@@ -49,14 +56,21 @@ function aimSun(center, reach) {
 const figure = createFigure();
 scene.add(figure.root);
 figure.hold(createSword(), 'R');
+figure.strap(createShield());
 
-const input = createInput(renderer.domElement);
+const mouse = createMouse(renderer.domElement);
+const input = createInput(renderer.domElement, mouse);
 const spawn = { x: 3, z: 12, yaw: Math.PI }; // by the crossroads, facing the castle
 const bodies = []; // everyone who can be bumped into
-const player = createPlayer(figure, input, spawn, { bodies });
+const inventory = createInventory();
+const player = createPlayer(figure, input, spawn, { bodies, maxStamina: 100, inventory });
 bodies.push(player);
-const fight = createFight({ scene, player, figure, bodies, spawn });
-const views = createViews({ scene, domElement: renderer.domElement, figure, player, input });
+const fight = createFight({ scene, player, figure, bodies, spawn, inventory });
+const views = createViews({ scene, domElement: renderer.domElement, figure, player, input, mouse });
+const hitboxView = createHitboxView(scene);
+const enemyBar = createEnemyBar(scene);
+const popups = createPopups(fight);
+const lockOn = createLockOn({ scene, player, fight, follow: views.follow, input });
 
 // --- Interface ---
 const minimap = createMinimap(document.querySelector('#minimap'));
@@ -75,7 +89,7 @@ const buttons = Object.entries(MODES).map(([name, { key, label }]) => {
 const spawnButton = document.createElement('button');
 spawnButton.type = 'button';
 spawnButton.id = 'spawn';
-spawnButton.textContent = 'Spawn enemy';
+spawnButton.textContent = 'T Spawn enemy';
 document.querySelector('#modes').append(spawnButton);
 views.onChange((mode) => {
   help.textContent = MODES[mode].help;
@@ -85,10 +99,16 @@ views.setMode('orbit');
 
 const healthBar = document.querySelector('#health');
 const died = document.querySelector('#died');
-spawnButton.addEventListener('click', () => {
+function spawnEnemy() {
   views.setMode('play');
   if (!fight.spawnEnemy()) help.textContent = 'No room for an enemy here. Move somewhere more open.';
   spawnButton.blur();
+}
+spawnButton.addEventListener('click', spawnEnemy);
+// The mouse is busy looking around during play, so there's a key as well.
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyH' && !e.repeat && !e.metaKey && !e.ctrlKey) hitboxView.toggle();
+  if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !spawnButton.disabled) spawnEnemy();
 });
 function showFight() {
   const { health, maxHealth, body } = fight.hero;
@@ -99,6 +119,38 @@ function showFight() {
 }
 fight.onChange(showFight);
 showFight();
+
+const staminaBar = document.querySelector('#stamina');
+let shownStamina = null;
+function showStamina() {
+  const { value, max } = player.stamina;
+  if (value === shownStamina) return;
+  shownStamina = value;
+  staminaBar.style.setProperty('--stamina', value / max);
+  staminaBar.setAttribute('aria-valuenow', Math.round(value));
+}
+const shieldBar = document.querySelector('#shield');
+let shownPoise = null;
+function showShield() {
+  const { poise, maxPoise, body } = fight.hero;
+  shieldBar.classList.toggle('broken', body.broken);
+  if (poise === shownPoise) return;
+  shownPoise = poise;
+  shieldBar.style.setProperty('--poise', poise / maxPoise);
+  shieldBar.setAttribute('aria-valuenow', Math.round(poise));
+}
+player.stamina.onRefused(() => {
+  staminaBar.animate([{ borderColor: '#ff8a6a', background: '#7a2f2a' }, {}], { duration: 350, easing: 'ease-out' });
+});
+
+const aether = document.querySelector('#aether');
+function showInventory() {
+  const count = inventory.count('aether');
+  aether.querySelector('b').textContent = count;
+  aether.classList.toggle('empty', count === 0);
+}
+inventory.onChange(showInventory);
+showInventory();
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
@@ -116,6 +168,12 @@ renderer.setAnimationLoop(() => {
 
   views.update(dt);
   fight.update(dt, views.mode === 'play');
+  lockOn.update(views.mode === 'play');
+  hitboxView.update(views.mode === 'walk' ? [] : fight.fighters);
+  enemyBar.update(dt, fight.enemy, views.camera, views.mode !== 'map');
+  popups.update(views.camera, views.mode === 'play');
+  showStamina();
+  showShield();
   const pose = views.playerPose;
   const close = views.mode === 'walk' || views.mode === 'play';
   aimSun(close ? pose : ORIGIN, close ? 45 : 135);
@@ -124,4 +182,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Handy in the console: game.worldRegistry.bigCastle, game.views.setMode('map')
-if (import.meta.env.DEV) window.game = { figure, player, fight, views, follow: views.follow, scene, renderer, worldRegistry };
+if (import.meta.env.DEV) window.game = { popups, figure, player, inventory, fight, lockOn, hitboxView, views, follow: views.follow, scene, renderer, worldRegistry };

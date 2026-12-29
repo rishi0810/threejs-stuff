@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { BODY } from './figure.js';
 import { ATTACKS, CHARGE, THRUST } from './attacks.js';
+import { RIPOSTE } from './riposte.js';
+import { COST } from './stamina.js';
 import { STAGGERS } from './stagger.js';
 import { makeTrack } from './track.js';
 
@@ -37,7 +39,7 @@ export function applyKey(figure, key) {
   }
 }
 
-export function createCombat(figure, gait, isHeld = () => false) {
+export function createCombat(figure, gait, stamina, isHeld = () => false) {
   const { joints } = figure;
   let action = null;
   let queued = false;
@@ -56,7 +58,7 @@ export function createCombat(figure, gait, isHeld = () => false) {
 
   // Key poses become joint rotations once, up front.
   const rest = read();
-  const library = new Map([...ATTACKS, CHARGE, THRUST, ...STAGGERS].map((attack) => [attack, attack.keys.map((key) => {
+  const library = new Map([...ATTACKS, CHARGE, THRUST, RIPOSTE, ...STAGGERS].map((attack) => [attack, attack.keys.map((key) => {
     applyKey(figure, key);
     return read();
   })]));
@@ -128,11 +130,16 @@ export function createCombat(figure, gait, isHeld = () => false) {
     queuedHold = hold;
   }
 
-  const next = (speed) => {
+  /** Start the attack that was asked for. False if there's no stamina for it. */
+  function next(speed) {
+    queued = false;
+    if (!stamina.ready()) return false;
+    stamina.spend(COST.slash);
     const charge = queuedHold || heldFor >= HOLD_TIME;
     const follow = action ? (action.index + 1) % ATTACKS.length : 0;
     begin(charge ? CHARGE : ATTACKS[follow], speed);
-  };
+    return true;
+  }
 
   function update(dt, speed) {
     heldFor = isHeld() ? heldFor + dt : 0;
@@ -149,7 +156,10 @@ export function createCombat(figure, gait, isHeld = () => false) {
       const drawn = CHARGE.keys[0].at;
       action.power = clamp((action.time - drawn) / (FULL_CHARGE - drawn), 0, 1);
       queued = false;
-      if (!isHeld() && action.time >= drawn) begin(THRUST, 0, action.power);
+      if (!isHeld() && action.time >= drawn) {
+        stamina.spend(lerp(...COST.thrust, action.power));
+        begin(THRUST, 0, action.power);
+      }
       return;
     }
     // Every press starts a slash at once, so taps aren't delayed. If the button is still down a
@@ -161,18 +171,15 @@ export function createCombat(figure, gait, isHeld = () => false) {
 
     const { end } = action.attack;
     if (action.time < end) return;
-    if (queued) {
-      next(action.committed ? 0 : speed);
-      return;
-    }
+    if (queued && next(action.committed ? 0 : speed)) return;
     action.committed = false;
     action.weight = 1 - smoothstep(action.time, end, end + RECOVERY);
     if (action.weight <= 0) action = null;
   }
 
-  /** Drop whatever is going on and play this instead (a stagger). */
-  function interrupt(reaction) {
-    begin(reaction, 0);
+  /** Drop whatever is going on and play this instead (a stagger, a riposte). */
+  function interrupt(reaction, power) {
+    begin(reaction, 0, power);
   }
 
   function cancel() {

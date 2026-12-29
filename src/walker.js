@@ -55,7 +55,6 @@ export function createWalker(domElement) {
   function stop() {
     active = false;
     keys.clear();
-    if (document.pointerLockElement === domElement) document.exitPointerLock();
   }
 
   const from = new THREE.Vector3();
