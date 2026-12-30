@@ -30,9 +30,10 @@ const PARRY_POSE = {
 const PARRY = 0.42; // seconds the sweep takes
 const JOINTS = Object.keys(SWORD_POSE);
 
-export function createGuard(figure) {
+/** swordPose: how a sword is held up, without a shield. */
+export function createGuard(figure, swordPose = SWORD_POSE) {
   const { joints, pose } = figure;
-  const POSE = figure.shield ? SHIELD_POSE : SWORD_POSE;
+  const POSE = figure.shield ? SHIELD_POSE : swordPose;
   const under = JOINTS.map(() => new THREE.Quaternion());
   const over = new THREE.Quaternion();
   let weight = 0;
@@ -52,7 +53,7 @@ export function createGuard(figure) {
     JOINTS.forEach((name, i) => under[i].copy(joints[name].quaternion));
     const p = 1 - parry / PARRY;
     const sweep = parry > 0 ? smoothstep(p, 0, 0.22) * (1 - smoothstep(p, 0.45, 1)) : 0;
-    for (const name of JOINTS) pose(name, ...POSE[name].map((angle, i) => lerp(angle, PARRY_POSE[name][i], sweep)));
+    for (const name of JOINTS) pose(name, ...POSE[name].map((angle, i) => lerp(angle, PARRY_POSE[name][i] ?? angle, sweep)));
     // Knocked back towards the chest at once, then pushed out again.
     const t = 1 - recoil / RECOIL;
     const jolt = recoil > 0 ? smoothstep(t, 0, 0.15) * (1 - smoothstep(t, 0.15, 1)) : 0;

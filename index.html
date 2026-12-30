@@ -93,6 +93,19 @@
       }
       .word.stagger span { color: #a9dcff; text-shadow: 0 0 10px #3f9be0aa; }
       .word.riposte span { font-size: 30px; color: #ffb84d; -webkit-text-stroke-color: #43140bcc; text-shadow: 0 0 12px #ff5a2aaa; }
+      /* The boss's entrance: black bars, and nothing else on the screen. */
+      body::before, body::after {
+        content: ''; position: fixed; z-index: 5; left: 0; right: 0; height: 11vh; background: #000; pointer-events: none;
+        transition: transform 0.7s ease-in-out;
+      }
+      body::before { top: 0; transform: translateY(-100%); }
+      body::after { bottom: 0; transform: translateY(100%); }
+      body.cinema::before, body.cinema::after { transform: none; }
+      #minimap, #hud, #health, #stamina, #shield, #aether { transition: opacity 0.4s; }
+      .cinema :is(#minimap, #hud, #health, #stamina, #shield, #aether) { opacity: 0; }
+      .cinema #modes button { pointer-events: none; }
+      #skip { position: fixed; z-index: 6; right: 24px; bottom: calc(5.5vh - 10px); color: #ffffff8c; opacity: 0; pointer-events: none; transition: opacity 0.4s; }
+      .cinema #skip { opacity: 1; }
       #died {
         position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
         font-size: 44px; letter-spacing: 0.08em; color: #c0463c; background: #0007; text-shadow: 0 2px 12px #000;
@@ -118,6 +131,7 @@
       <div class="health" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
       <div class="poise"></div>
     </div>
+    <div id="skip">Space: skip</div>
     <div id="died" role="status" hidden>You died</div>
     <div id="hud">
       <div id="modes" role="group" aria-label="Camera mode"></div>

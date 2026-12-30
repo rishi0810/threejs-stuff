@@ -22,9 +22,9 @@ export function loadSurface(name, use, { color = false, model = false } = {}) {
 /**
  * Something built, with the pictures `name`, `name`_normal and `name`_arm. `plain` is its colour until
  * they're there, `tint` goes over them after. `tile`: metres in one copy, for geometry with UVs in
- * metres: see inMetres().
+ * metres. `shine`: false if it has no _arm picture.
  */
-function createMasonry(name, { plain, tint, tile = 1 }) {
+function createMasonry(name, { plain, tint, tile = 1, shine = true }) {
   const material = new THREE.MeshStandardMaterial({ color: plain, roughness: 0.92 });
   const put = (slot, file, options) => loadSurface(file, (texture) => {
     texture.repeat.setScalar(1 / tile);
@@ -35,26 +35,16 @@ function createMasonry(name, { plain, tint, tile = 1 }) {
   }, options);
   put('map', name, { color: true });
   put('normalMap', `${name}_normal`);
-  put('roughnessMap', `${name}_arm`);
+  if (shine) put('roughnessMap', `${name}_arm`);
   return material;
 }
 
 export const createBrick = () => createMasonry('red_brick', { plain: 0x7a4030, tint: new THREE.Color(0xd8d0cc), tile: 1.5 });
 export const createRoofStone = () => createMasonry('stone_roof', { plain: 0x55524a, tint: new THREE.Color().setScalar(1.5), tile: 1.7 });
-/** One picture of a whole door: for a box with its own UVs. */
+/** Weathered beams and boards, the grain along U. */
+export const createTimber = () => createMasonry('timber', { plain: 0x4b3d30, tint: new THREE.Color(0xffffff), shine: false });
+/** One picture of a whole door: for UVs from 0 to 1. */
 export const createDoorWood = () => createMasonry('door', { plain: 0x5a3018, tint: new THREE.Color().setScalar(1.5) });
-
-/** Give a box UVs in metres, so a texture has the same size on every side. */
-export function inMetres(mesh) {
-  const { width, height, depth } = mesh.geometry.parameters;
-  const { uv } = mesh.geometry.attributes;
-  const sides = [[depth, height], [depth, height], [width, depth], [width, depth], [width, height], [width, height]];
-  for (let i = 0; i < uv.count; i++) {
-    const [w, h] = sides[Math.floor(i / 4)];
-    uv.setXY(i, uv.getX(i) * w, uv.getY(i) * h);
-  }
-  return mesh;
-}
 
 /** For flat cut-out leaves, in onBeforeCompile. */
 export function shadeLeaves(shader) {

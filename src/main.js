@@ -3,13 +3,16 @@ import { createWorld, updateWorld, worldRegistry } from './world/index.js';
 import { createFigure } from './figure.js';
 import { createInput } from './input.js';
 import { createPlayer } from './player.js';
+import { loadCrossbow } from './crossbow.js';
 import { dress, loadModel } from './model.js';
+import { createShake } from './shake.js';
 import { createShield } from './shield.js';
 import { createSword } from './sword.js';
 import { MODES, createViews } from './views.js';
 import { createBossBar } from './bossbar.js';
 import { createHitboxView } from './hitboxes.js';
 import { createFight } from './fight.js';
+import { createIntro } from './intro.js';
 import { createInventory } from './inventory.js';
 import { createLockOn } from './lockon.js';
 import { createMouse } from './mouse.js';
@@ -64,6 +67,10 @@ const [knight, guts] = await Promise.all(['knight', 'guts'].map((name) => loadMo
   console.error(`The ${name} model did not load; playing on with a stand-in.`, error);
   return null;
 })));
+const crossbow = guts && await loadCrossbow(guts.reflections).catch((error) => {
+  console.warn('Could not load the crossbow', error); // the boss then only has the sword
+  return null;
+});
 if (knight) dress(figure, knight);
 scene.add(figure.root);
 figure.hold(createSword(), 'R');
@@ -77,13 +84,15 @@ const inventory = createInventory();
 const player = createPlayer(figure, input, spawn, { bodies, maxStamina: 100, inventory });
 bodies.push(player);
 const camp = landmarks.find(({ id }) => id === 'camp');
-const lair = { ...placeInWorld(camp, camp.post.x, camp.post.z), yaw: camp.rotation + camp.post.yaw };
-const fight = createFight({ scene, player, figure, bodies, spawn, inventory, lair, enemyModel: guts });
+const lair = { ...placeInWorld(camp, camp.post.x, camp.post.z), yaw: camp.rotation + camp.post.yaw, fire: { ...placeInWorld(camp, 0, 0), radius: 1.55 } };
+const shake = createShake();
+const fight = createFight({ scene, player, figure, bodies, spawn, inventory, lair, enemyModel: guts, crossbow, shake });
 const views = createViews({ scene, domElement: renderer.domElement, figure, player, input, mouse });
 const hitboxView = createHitboxView(scene);
 const bossBar = createBossBar('Guts, the Berserker');
 const popups = createPopups(fight);
 const lockOn = createLockOn({ scene, player, fight, follow: views.follow, input });
+const intro = createIntro({ fight, player, views, input, lockOn });
 
 // --- Interface ---
 const minimap = createMinimap(document.querySelector('#minimap'));
@@ -121,7 +130,7 @@ spawnButton.addEventListener('click', spawnEnemy);
 // The mouse is busy looking around during play, so there's a key as well.
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyH' && !e.repeat && !e.metaKey && !e.ctrlKey) hitboxView.toggle();
-  if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !spawnButton.disabled) spawnEnemy();
+  if (e.code === 'KeyT' && !intro.playing && !e.repeat && !e.metaKey && !e.ctrlKey && !spawnButton.disabled) spawnEnemy();
 });
 function showFight() {
   const { health, maxHealth, body } = fight.hero;
@@ -179,11 +188,14 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min((now - last) / 1000, 0.1); // cap the jump after a background tab
   last = now;
 
-  views.update(dt);
-  fight.update(dt, views.mode === 'play');
+  const paced = fight.pace(dt); // slower for a moment when a blow lands
+  views.update(paced);
+  fight.update(paced, views.mode === 'play', dt);
+  intro.update(dt);
+  if (views.mode === 'play') shake.update(dt, views.camera);
   lockOn.update(views.mode === 'play');
   hitboxView.update(views.mode === 'walk' ? [] : fight.fighters);
-  bossBar.update(fight.enemy, views.mode === 'play');
+  bossBar.update(fight.enemy, views.mode === 'play' && !intro.playing);
   popups.update(views.camera, views.mode === 'play');
   showStamina();
   showShield();
@@ -199,4 +211,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Handy in the console: game.worldRegistry.bigCastle, game.views.setMode('map')
-if (import.meta.env.DEV) window.game = { popups, figure, player, inventory, fight, lockOn, hitboxView, views, follow: views.follow, scene, renderer, worldRegistry };
+if (import.meta.env.DEV) window.game = { intro, popups, figure, player, inventory, fight, lockOn, hitboxView, views, follow: views.follow, scene, renderer, worldRegistry };

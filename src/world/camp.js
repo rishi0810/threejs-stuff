@@ -9,9 +9,10 @@ const TAU = Math.PI * 2;
 export const SEATS = [
   { x: -2.5, z: -0.2, spin: 1.45, long: 0.8, thick: 1.6 },
   { x: 2.5, z: 0.2, spin: 1.75, long: 0.75, thick: 1.5 },
+  { x: -0.55, z: 2.94, spin: 0.03, long: 0.75, thick: 1.9 }, // the one that's taken
 ];
-/** Where the one who camps here stands, across the fire from the way in. */
-export const POST = { x: 0.4, z: 2.6, yaw: Math.PI };
+/** Where the one who camps here has his feet, sitting on the last of those, across the fire from the way in. */
+export const POST = { x: 0.2, z: 2.4, yaw: Math.PI };
 export const TENT = { x: -4.6, z: 3.8, width: 2.3, height: 1.75, depth: 2.9 };
 
 /** Origin: the fire. The way in is from -Z. The flames and their light are in landmarks.js. */

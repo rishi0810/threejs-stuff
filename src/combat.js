@@ -39,11 +39,15 @@ export function applyKey(figure, key) {
   }
 }
 
-export function createCombat(figure, gait, stamina, isHeld = () => false) {
+/**
+ * moves: the attack string. special: other attacks that can be asked for by name, see press().
+ */
+export function createCombat(figure, gait, stamina, isHeld = () => false, { moves = ATTACKS, special = [] } = {}) {
   const { joints } = figure;
   let action = null;
   let queued = false;
   let queuedHold = false;
+  let queuedMove = null;
   let heldFor = 0;
   let count = 0;
 
@@ -58,7 +62,7 @@ export function createCombat(figure, gait, stamina, isHeld = () => false) {
 
   // Key poses become joint rotations once, up front.
   const rest = read();
-  const library = new Map([...ATTACKS, CHARGE, THRUST, RIPOSTE, ...STAGGERS].map((attack) => [attack, attack.keys.map((key) => {
+  const library = new Map([...moves, ...special, CHARGE, THRUST, RIPOSTE, ...STAGGERS].map((attack) => [attack, attack.keys.map((key) => {
     applyKey(figure, key);
     return read();
   })]));
@@ -66,7 +70,7 @@ export function createCombat(figure, gait, stamina, isHeld = () => false) {
 
   // index: place in the string, or -1 for charge and thrust. power: 0..1, how far it was charged.
   function begin(attack, speed, power = 0) {
-    const index = ATTACKS.indexOf(attack);
+    const index = moves.indexOf(attack);
     const start = read();
     start.position[1] += gait.drop; // the gait takes this off again after the pose is applied
     const frames = [start, ...library.get(attack)];
@@ -103,16 +107,20 @@ export function createCombat(figure, gait, stamina, isHeld = () => false) {
     const target = new THREE.Vector3();
     queued = false;
     queuedHold = false;
+    queuedMove = null;
     action = {
       id: ++count, index, attack, travelAt, power,
       time: 0, dt: 0, advance: 0, weight: 1, committed: true,
-      applyPose() {
-        target.fromArray(positionTrack(action.time, position));
-        joints.pelvis.position.lerp(target, action.weight);
+      applyArms() {
         tracks.forEach((track, j) => {
           blend.fromArray(track(action.time, rotation)).normalize();
           joints[JOINTS[j]].quaternion.slerp(blend, action.weight);
         });
+      },
+      applyPose() {
+        target.fromArray(positionTrack(action.time, position));
+        joints.pelvis.position.lerp(target, action.weight);
+        action.applyArms();
         if (attack === CHARGE) {
           // Strain shows as a fine tremble that grows with the charge.
           const shake = action.power * 0.5 * DEG;
@@ -124,10 +132,14 @@ export function createCombat(figure, gait, stamina, isHeld = () => false) {
     };
   }
 
-  /** hold: the caller already knows this press is a hold, so go straight to charging. */
-  function press(hold = false) {
+  /**
+   * hold: the caller already knows this press is a hold, so go straight to charging.
+   * move: this attack, rather than the next in the string.
+   */
+  function press(hold = false, move = null) {
     queued = true;
     queuedHold = hold;
+    queuedMove = move;
   }
 
   /** Start the attack that was asked for. False if there's no stamina for it. */
@@ -136,8 +148,8 @@ export function createCombat(figure, gait, stamina, isHeld = () => false) {
     if (!stamina.ready()) return false;
     stamina.spend(COST.slash);
     const charge = queuedHold || heldFor >= HOLD_TIME;
-    const follow = action ? (action.index + 1) % ATTACKS.length : 0;
-    begin(charge ? CHARGE : ATTACKS[follow], speed);
+    const follow = action ? (action.index + 1) % moves.length : 0;
+    begin(charge ? CHARGE : queuedMove ?? moves[follow], speed);
     return true;
   }
 
@@ -182,13 +194,20 @@ export function createCombat(figure, gait, stamina, isHeld = () => false) {
     begin(reaction, 0, power);
   }
 
+  /** Take back part of the last frame of the attack, for a blade that met something on the way. */
+  function rewind(share) {
+    action.time -= action.dt * share;
+    action.dt *= 1 - share;
+    action.applyArms();
+  }
+
   function cancel() {
     action = null;
     queued = false;
   }
 
   return {
-    press, update, interrupt, cancel,
+    press, update, interrupt, rewind, cancel,
     get action() { return action; },
     /** 0..1 while charging, and through the thrust until the blade is pulled out. */
     get charge() {

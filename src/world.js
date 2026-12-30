@@ -86,6 +86,9 @@ function pushOut(position, radius, limit) {
   return touched;
 }
 
+/** Is something this big, floating at `position`, inside a wall, tree or rock? */
+export const inSolid = ({ x, y, z }, radius) => pushOut({ x, y, z }, radius, Infinity);
+
 /**
  * Keep a body that just moved from `from` to `position` out of walls, deep water and the edge of
  * the map. Edits `position`; true if anything was in the way.

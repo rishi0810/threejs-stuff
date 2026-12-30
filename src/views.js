@@ -53,6 +53,7 @@ export function createViews({ scene, domElement, figure, player, input, mouse })
   const fogDensity = scene.fog.density;
   const listeners = [];
   let mode = null;
+  let override = null; // see intro.js
 
   function setMode(next) {
     if (next === 'play') mouse.capture();
@@ -119,7 +120,9 @@ export function createViews({ scene, domElement, figure, player, input, mouse })
     setMode, resize, update, follow, walker, orbit,
     onChange: (listener) => listeners.push(listener),
     get mode() { return mode; },
-    get camera() { return cameras[mode]; },
+    get camera() { return override ?? cameras[mode]; },
+    /** Another camera to look through instead, or null. */
+    set override(camera) { override = camera; },
     /** Where the player is and which way they face, whatever the mode. */
     get playerPose() {
       return mode === 'walk'

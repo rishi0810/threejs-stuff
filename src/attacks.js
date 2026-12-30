@@ -1,7 +1,10 @@
+import { strike } from './strike.js';
+
 /**
  * The attack string. Left/right are the figure's own; it holds the sword in its right hand.
  *
- * Each attack has five key poses: wind-up, start of the cut, contact, exit, follow-through.
+ * Each attack has five key poses: wind-up, start of the cut, contact, exit, follow-through. When they
+ * happen comes from its beats, see strike.js. Attacks further down time their own keys:
  *   at        seconds from the start of the attack
  *   hips      drop/forward in the figure's own lengths, like every length here (see SIZE in figure.js); lean/turn in degrees
  *   chest     flex/side/turn in degrees, shared between lumbar and thorax
@@ -9,191 +12,171 @@
  * Positive turn and side are towards the figure's left. The hips lead the chest and
  * the chest leads the arm, which is where the whip of the cut comes from.
  *
- *   step      the foot that steps through: when, how far the body advances, and where it lands
+ *   step      the foot that steps through: when (from, to), how far the body advances, and where it lands
  *             relative to the body (x outwards, z forwards, yaw outwards in degrees)
  *   drive     the back foot: heel lift and outward turn in degrees as it pushes
  *   end       when the next attack may start
- *   hit       when the blade can hurt, how much, and which way it turns whoever it hits (+ = their left)
+ *   hit       when the blade can hurt (from, to), how much, and which way it turns whoever it hits (+ = their left)
  *             poise: how much of that it takes, if not the same as damage
  */
 export const ATTACKS = [
   {
     name: 'Falling diagonal, right to left',
-    step: { foot: 'R', from: 0.12, to: 0.36, advance: 0.5, x: 0.14, z: 0.4, yaw: 4 },
+    beats: { up: 0.14, coil: 0.215, cut: 0.075, end: 0.5 },
+    step: { foot: 'R', advance: 0.5, x: 0.14, z: 0.4, yaw: 4 },
     drive: { heel: 28, yaw: 28 },
-    end: 0.62,
-    hit: { from: 0.33, to: 0.45, damage: 16, twist: 1 },
+    hit: { damage: 16, twist: 1 },
     keys: [
       {
-        at: 0.26,
         hips: { drop: 0.05, forward: -0.05, lean: -2, turn: -26 },
         chest: { flex: -6, side: -6, turn: -32 },
-        clavicleR: [-9, 3], shoulderR: [50, -12, -10], elbowR: [112], wristR: [-13, 8, 36],
+        clavicleR: [14, 2], shoulderR: [71, 58, -11], elbowR: [110], wristR: [-61, -33, 70],
         shoulderL: [55, 25, -10], elbowL: [55],
       },
       {
-        at: 0.33,
         hips: { drop: 0.08, forward: 0, lean: 3, turn: -6 },
         chest: { flex: 0, side: -2, turn: -12 },
-        clavicleR: [-7, 28], shoulderR: [31, -13, 12], elbowR: [115], wristR: [-14, -13, 46],
+        clavicleR: [14, 0], shoulderR: [62, 50, -27], elbowR: [84], wristR: [-44, -33, 72],
         shoulderL: [40, 30, -10], elbowL: [60],
       },
       {
-        at: 0.38,
         hips: { drop: 0.12, forward: 0.06, lean: 8, turn: 12 },
         chest: { flex: 8, side: 4, turn: 6 },
-        clavicleR: [6, 29], shoulderR: [28, -3, 1], elbowR: [72], wristR: [-14, -21, 70],
+        clavicleR: [2, -4], shoulderR: [47, 42, -37], elbowR: [65], wristR: [-37, -33, 77],
         shoulderL: [10, 30, -10], elbowL: [70],
       },
       {
-        at: 0.43,
         hips: { drop: 0.14, forward: 0.08, lean: 10, turn: 24 },
         chest: { flex: 14, side: 8, turn: 22 },
-        clavicleR: [-7, 29], shoulderR: [21, 1, -9], elbowR: [70], wristR: [1, -34, 86],
+        clavicleR: [-7, -4], shoulderR: [34, 36, -54], elbowR: [54], wristR: [-27, -33, 81],
         shoulderL: [-15, 28, -10], elbowL: [75],
       },
       {
-        at: 0.55,
         hips: { drop: 0.15, forward: 0.08, lean: 11, turn: 32 },
         chest: { flex: 18, side: 8, turn: 34 },
-        clavicleR: [-13, 12], shoulderR: [41, -3, -37], elbowR: [42], wristR: [11, -34, 72],
+        clavicleR: [-6, -4], shoulderR: [66, -7, -76], elbowR: [57], wristR: [-31, -33, 85],
         shoulderL: [-32, 26, -10], elbowL: [70],
       },
     ],
   },
   {
     name: 'Level cut, left to right',
-    step: { foot: 'L', from: 0.08, to: 0.3, advance: 0.6, x: 0.14, z: 0.4, yaw: 4 },
+    beats: { up: 0.13, coil: 0.19, cut: 0.075, end: 0.46 },
+    step: { foot: 'L', advance: 0.6, x: 0.14, z: 0.4, yaw: 4 },
     drive: { heel: 28, yaw: 28 },
-    end: 0.58,
-    hit: { from: 0.28, to: 0.4, damage: 16, twist: -1 },
+    hit: { damage: 16, twist: -1 },
     keys: [
       {
-        at: 0.21,
         hips: { drop: 0.12, forward: 0, lean: 6, turn: 34 },
         chest: { flex: 8, side: 2, turn: 36 },
-        clavicleR: [-4, 28], shoulderR: [25, -14, -41], elbowR: [93], wristR: [-2, -27, -69],
+        clavicleR: [-14, 29], shoulderR: [139, -38, -73], elbowR: [101], wristR: [-47, -33, 80],
         shoulderL: [20, 35, -10], elbowL: [80],
       },
       {
-        at: 0.28,
         hips: { drop: 0.14, forward: 0.03, lean: 6, turn: 14 },
         chest: { flex: 7, side: 0, turn: 20 },
-        clavicleR: [2, 12], shoulderR: [30, -29, -17], elbowR: [84], wristR: [12, -34, -86],
+        clavicleR: [-5, 29], shoulderR: [129, -38, -82], elbowR: [73], wristR: [-45, -33, 66],
         shoulderL: [25, 45, -10], elbowL: [70],
       },
       {
-        at: 0.33,
         hips: { drop: 0.15, forward: 0.06, lean: 6, turn: -6 },
         chest: { flex: 6, side: 0, turn: 0 },
-        clavicleR: [3, 29], shoulderR: [45, -43, 32], elbowR: [21], wristR: [-22, -34, -86],
+        clavicleR: [-13, 29], shoulderR: [42, 46, -65], elbowR: [54], wristR: [-33, -33, 50],
         shoulderL: [10, 60, -10], elbowL: [55],
       },
       {
-        at: 0.38,
         hips: { drop: 0.15, forward: 0.07, lean: 5, turn: -22 },
         chest: { flex: 5, side: -1, turn: -20 },
-        clavicleR: [-6, 29], shoulderR: [49, -43, 44], elbowR: [8], wristR: [-40, -34, -60],
+        clavicleR: [-3, 28], shoulderR: [17, 53, -40], elbowR: [33], wristR: [-12, -25, 55],
         shoulderL: [-10, 65, -10], elbowL: [45],
       },
       {
-        at: 0.5,
         hips: { drop: 0.14, forward: 0.06, lean: 4, turn: -32 },
         chest: { flex: 3, side: -2, turn: -36 },
-        clavicleR: [5, 18], shoulderR: [15, -43, 31], elbowR: [58], wristR: [-48, -34, -13],
+        clavicleR: [2, 29], shoulderR: [11, 43, -10], elbowR: [27], wristR: [-13, -33, 74],
         shoulderL: [-25, 62, -10], elbowL: [40],
       },
     ],
   },
   {
     name: 'Rising diagonal, right to left',
-    step: { foot: 'R', from: 0.1, to: 0.33, advance: 0.6, x: 0.14, z: 0.4, yaw: 4 },
+    beats: { up: 0.14, coil: 0.2, cut: 0.075, end: 0.5 },
+    step: { foot: 'R', advance: 0.6, x: 0.14, z: 0.4, yaw: 4 },
     drive: { heel: 32, yaw: 28 },
-    end: 0.6,
-    hit: { from: 0.31, to: 0.43, damage: 18, twist: 1 },
+    hit: { damage: 18, twist: 1 },
     keys: [
       {
-        at: 0.24,
         hips: { drop: 0.22, forward: -0.02, lean: 12, turn: -30 },
         chest: { flex: 16, side: -14, turn: -34 },
-        clavicleR: [-13, 5], shoulderR: [20, -20, 30], elbowR: [62], wristR: [-13, -4, 78],
+        clavicleR: [-14, 8], shoulderR: [3, 39, -3], elbowR: [70], wristR: [-44, -33, 85],
         shoulderL: [50, 20, -10], elbowL: [60],
       },
       {
-        at: 0.31,
         hips: { drop: 0.2, forward: 0.02, lean: 9, turn: -10 },
         chest: { flex: 12, side: -10, turn: -14 },
-        clavicleR: [-3, -5], shoulderR: [19, -4, 19], elbowR: [60], wristR: [2, -34, 86],
+        clavicleR: [-9, -4], shoulderR: [12, 42, -12], elbowR: [68], wristR: [-25, -33, 85],
         shoulderL: [40, 28, -10], elbowL: [65],
       },
       {
-        at: 0.36,
         hips: { drop: 0.14, forward: 0.06, lean: 4, turn: 10 },
         chest: { flex: 4, side: -4, turn: 6 },
-        clavicleR: [14, -5], shoulderR: [31, -5, 22], elbowR: [46], wristR: [9, -34, 86],
+        clavicleR: [11, -4], shoulderR: [34, 32, -27], elbowR: [53], wristR: [-31, -33, 85],
         shoulderL: [15, 35, -10], elbowL: [70],
       },
       {
-        at: 0.41,
         hips: { drop: 0.09, forward: 0.08, lean: 0, turn: 24 },
         chest: { flex: -4, side: 2, turn: 24 },
-        clavicleR: [-6, 5], shoulderR: [34, 15, 0], elbowR: [79], wristR: [8, -34, 86],
+        clavicleR: [14, -4], shoulderR: [61, 21, -48], elbowR: [67], wristR: [-45, -33, 84],
         shoulderL: [-10, 35, -10], elbowL: [70],
       },
       {
-        at: 0.53,
         hips: { drop: 0.07, forward: 0.07, lean: -3, turn: 32 },
         chest: { flex: -10, side: 6, turn: 36 },
-        clavicleR: [12, 15], shoulderR: [16, 14, -14], elbowR: [103], wristR: [2, -33, 86],
+        clavicleR: [14, 17], shoulderR: [90, 5, -35], elbowR: [84], wristR: [-55, -33, 85],
         shoulderL: [-28, 32, -10], elbowL: [65],
       },
     ],
   },
   {
     name: 'Falling diagonal, left to right',
-    step: { foot: 'L', from: 0.12, to: 0.38, advance: 0.8, x: 0.15, z: 0.5, yaw: 4 },
+    beats: { up: 0.18, coil: 0.28, cut: 0.08, end: 0.66 },
+    step: { foot: 'L', advance: 0.8, x: 0.15, z: 0.5, yaw: 4 },
     drive: { heel: 38, yaw: 28 },
-    end: 0.78,
-    hit: { from: 0.37, to: 0.49, damage: 24, twist: -1 },
+    hit: { damage: 24, twist: -1 },
     keys: [
       {
-        at: 0.3,
         hips: { drop: 0.05, forward: -0.04, lean: -3, turn: 34 },
         chest: { flex: -8, side: 6, turn: 38 },
-        clavicleR: [-3, 27], shoulderR: [9, -33, 27], elbowR: [118], wristR: [15, 14, -66],
+        clavicleR: [14, -4], shoulderR: [97, -18, -30], elbowR: [91], wristR: [38, -33, -80],
         shoulderL: [15, 45, -10], elbowL: [85],
       },
       {
-        at: 0.37,
         hips: { drop: 0.1, forward: 0, lean: 4, turn: 14 },
         chest: { flex: 2, side: 2, turn: 20 },
-        clavicleR: [-1, 19], shoulderR: [38, -43, 15], elbowR: [114], wristR: [25, -22, -80],
+        clavicleR: [11, -4], shoulderR: [92, -9, -15], elbowR: [53], wristR: [12, -33, -55],
         shoulderL: [30, 50, -10], elbowL: [70],
       },
       {
-        at: 0.42,
         hips: { drop: 0.18, forward: 0.06, lean: 10, turn: -8 },
         chest: { flex: 12, side: -4, turn: 0 },
-        clavicleR: [6, 3], shoulderR: [40, -43, 19], elbowR: [57], wristR: [4, -34, -86],
+        clavicleR: [5, -4], shoulderR: [78, 8, -29], elbowR: [32], wristR: [7, -33, -18],
         shoulderL: [10, 60, -10], elbowL: [55],
       },
       {
-        at: 0.47,
         hips: { drop: 0.23, forward: 0.09, lean: 14, turn: -24 },
         chest: { flex: 20, side: -8, turn: -20 },
-        clavicleR: [12, 29], shoulderR: [45, -43, 22], elbowR: [8], wristR: [-39, -34, -42],
+        clavicleR: [-5, -4], shoulderR: [59, 43, -12], elbowR: [17], wristR: [17, -15, -7],
         shoulderL: [-15, 62, -10], elbowL: [45],
       },
       {
-        at: 0.62,
         hips: { drop: 0.25, forward: 0.09, lean: 15, turn: -34 },
         chest: { flex: 24, side: -10, turn: -36 },
-        clavicleR: [1, 12], shoulderR: [14, -42, 56], elbowR: [22], wristR: [-39, -34, -49],
+        clavicleR: [-14, -4], shoulderR: [52, 57, 8], elbowR: [17], wristR: [13, -32, 14],
         shoulderL: [-35, 58, -10], elbowL: [40],
       },
     ],
   },
-];
+].map(strike);
 
 /**
  * Charged thrust, in two parts. CHARGE is held for as long as the button is: it reaches the first

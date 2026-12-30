@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BODY, SIZE } from './figure.js';
 import { SHIELD_RADIUS } from './shield.js';
 import { BLADE } from './sword.js';
+import { between } from './trail.js';
 
 /**
  * What a blade can hit. Every part is a pill: a line between two points on the skeleton, with a
@@ -62,7 +63,8 @@ export function createHitboxes(figure) {
 
 /**
  * Sweep a blade from where it was (`before`, a Line3) to where it is now, and find the first pill
- * it meets; the deepest one if it meets several at once. Returns { part, point } or null.
+ * it meets; the deepest one if it meets several at once. Returns { part, point, along } or null;
+ * along: how much of the way it had come, 0..1.
  */
 const blade = new THREE.Line3();
 const onBlade = new THREE.Vector3();
@@ -72,15 +74,14 @@ export function sweep(before, weapon, pills) {
   const travelled = Math.max(before.start.distanceTo(now.start), before.end.distanceTo(now.end));
   const steps = Math.ceil(travelled / STEP) || 1;
   for (let i = 1; i <= steps; i++) {
-    blade.start.lerpVectors(before.start, now.start, i / steps);
-    blade.end.lerpVectors(before.end, now.end, i / steps);
+    between(before, now, i / steps, blade);
     let hit = null;
     let deepest = 0;
     for (const { name, line, radius } of pills) {
       const depth = radius + weapon.radius - Math.sqrt(blade.distanceSqToLine3(line, onBlade, onPill));
       if (depth <= deepest) continue;
       deepest = depth;
-      hit = { part: name, point: onBlade.clone() };
+      hit = { part: name, point: onBlade.clone(), along: i / steps };
     }
     if (hit) return hit;
   }

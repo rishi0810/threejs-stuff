@@ -15,6 +15,9 @@ import { createCombat } from './combat.js';
 import { createBlend } from './blend.js';
 import { createClimb, HANG } from './climb.js';
 import { poseAirborne } from './airborne.js';
+import { createTwoHands } from './twohand.js';
+import { createCarry } from './carry.js';
+import { createFlinch } from './flinch.js';
 
 const WALK_SPEED = 1.75 * PACE; // the measured walk of someone in armour
 const RUN_SPEED = 6 * PACE;
@@ -31,6 +34,7 @@ export const ARMORED = { acceleration: 10, braking: 15, turnRate: 8, response: 9
 export const HEAVY = { acceleration: 7, braking: 10, turnRate: 4.2, response: 6 };
 const ATTACK_TURN_RATE = 4.2; // aiming during a wind-up
 const RADIUS = 0.36 * SIZE;
+const PUSH_FADE = 9; // how fast being pushed back wears off
 
 // The jump is designed by its shape: how high, and how long to get there. Gravity and take-off
 // speed follow from that.
@@ -59,24 +63,30 @@ const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
  *   agility       ARMORED or HEAVY
  *   maxStamina    runs out only if given
  *   inventory     what it can drink from, see inventory.js
+ *   moveset       other attacks than the usual: { moves, special, guard, carry, grip }. See combat.js, guard.js and carry.js;
+ *                 grip: the left hand holds the sword too, this far below the right one
  *   bodies        others to bump into, each with a `position` (its own entry is skipped)
  */
-export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { attackSpeed = 1, agility = ARMORED, maxStamina = Infinity, inventory = null, bodies = [] } = {}) {
+export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { attackSpeed = 1, agility = ARMORED, maxStamina = Infinity, inventory = null, moveset = {}, bodies = [] } = {}) {
   const { root } = figure;
   root.position.set(spawn.x, getTerrainHeight(spawn.x, spawn.z), spawn.z);
   root.rotation.set(0, spawn.yaw ?? 0, 0, 'YXZ');
   const gait = createGait(figure);
   const stamina = createStamina(maxStamina);
-  const combat = createCombat(figure, gait, stamina, () => input.held('attack'));
+  const combat = createCombat(figure, gait, stamina, () => input.held('attack'), moveset);
   const climb = createClimb(figure, gait);
   const blend = createBlend(figure);
-  const guard = createGuard(figure);
+  const guard = createGuard(figure, moveset.guard);
+  const carry = moveset.carry ? createCarry(figure, moveset.carry) : null;
+  const twoHands = moveset.grip ? createTwoHands(figure, moveset.grip) : null;
   const raise = { held: false, time: Infinity, parries: false }; // the last press of the guard button
   const guardBreak = figure.shield ? SHIELD_BREAK : GUARD_BREAK;
   const drink = inventory && createDrink(figure);
   const roll = createRoll(figure);
   const fall = createFall(figure);
   const felled = createFelled(figure);
+  const flinching = createFlinch(figure);
+  const pushed = new THREE.Vector3(); // m/s, from a blow
   const motion = {
     position: root.position, yaw: root.rotation.y, speed: 0, turnRate: 0, crouch: 0, armsBack: 0,
     drift: 0, // direction of travel relative to yaw; only locked on is it anything but forwards
@@ -342,6 +352,7 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
       motion.yaw += wrapAngle(Math.atan2(x - p.x, z - p.z) - motion.yaw) * (1 - Math.exp(-16 * dt));
     }
     p.y = groundY; // collide from where the body really stands, not from the eased height
+    slideBack(dt);
     steer(dt, heading, action);
 
     if (!followGround(dt)) {
@@ -380,6 +391,7 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
       if (inventory.count('aether')) drink.begin();
     }
     gait.update(dt, motion, action);
+    carry?.update(dt, !action?.committed && !drink?.active);
     guard.update(dt, input.held('guard'), !action?.committed && !drink?.active);
     if (drink?.active && drink.update(dt)) inventory.use('aether');
   }
@@ -477,6 +489,30 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
     combat.interrupt(breaks ? guardBreak : pickStagger(Math.cos(yaw - motion.yaw) < 0, twist, heavy));
   }
 
+  /** Take a blow without staggering. speed: m/s it's pushed back at; strength: see flinch.js. */
+  function flinch({ yaw, twist }, strength, speed) {
+    if (mode !== 'ground') return;
+    pushed.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(speed);
+    if (strength) flinching.hit(Math.cos(yaw - motion.yaw) < 0 ? 1 : -1, twist, strength);
+  }
+
+  function slideBack(dt) {
+    if (pushed.lengthSq() < 0.001) return;
+    const p = root.position;
+    const { x, z } = p;
+    p.addScaledVector(pushed, dt);
+    collide(p, { x, z }, RADIUS);
+    pushed.multiplyScalar(Math.exp(-PUSH_FADE * dt));
+  }
+
+  /** The blade met something this far (0..1) through its last movement: stop it there. */
+  function bite(along) {
+    if (mode !== 'ground' || !combat.action?.committed) return;
+    combat.rewind(1 - along);
+    twoHands?.update(0, true);
+    figure.root.updateMatrixWorld(true);
+  }
+
   /** Run a parried enemy through. fight.js does the damage. */
   function riposte(target) {
     victim = target;
@@ -557,6 +593,12 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
     else if (mode === 'felled') updateFelled(dt);
     else updateClimb(dt, heading);
     blend.apply(dt);
+    if (mode === 'ground') flinching.update(dt);
+    carry?.settle(dt);
+    if (twoHands) {
+      const { action } = combat;
+      twoHands.update(dt, mode === 'ground' && (action?.committed ? action.index >= 0 : guard.up));
+    }
     figure.stowShield(mode === 'climb' || Boolean(drink?.active)); // both take the left hand
     figure.updateHeld(dt);
     figure.weapon?.object.userData.setGlow?.(combat.charge);
@@ -581,7 +623,7 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
   }
 
   return {
-    position: root.position, motion, gait, combat, climb, stamina, update, teleport, stagger, fell, die,
+    position: root.position, motion, gait, combat, carry, climb, stamina, update, teleport, stagger, flinch, bite, fell, die,
     get dead() { return doomed !== null; },
     /** Nothing can hit it: the middle of a dodge roll, or either side of a riposte. */
     get invulnerable() { return (mode === 'roll' && roll.safe) || mode === 'felled' || this.riposting; },
