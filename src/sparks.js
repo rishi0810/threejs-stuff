@@ -119,11 +119,11 @@ export function createSparks(scene) {
     pool.next = (pool.next + 1) % pool.copies.length;
   }
 
-  return { burst, update: (dt) => batches.update(dt) };
+  return { burst, batches, update: (dt) => batches.update(dt) };
 }
 
 // A soft round glow, white in the middle.
-function glowTexture() {
+export function glowTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const context = canvas.getContext('2d');

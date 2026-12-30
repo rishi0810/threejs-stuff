@@ -11,7 +11,7 @@ export const MODES = {
   play: {
     key: 4,
     label: 'Play',
-    help: 'mouse: look (click to capture, Esc to free) · WASD: walk · Shift: run · tap Space: dodge roll · hold Space: jump, grab a ledge and climb (S: let go) · Q: lock on · R: drink Aether · click / J: attack (keep pressing to combo, hold to charge a thrust) · right click / K: block (just before a hit: parry, then attack to run it through) · T: call Guts here · H: show hitboxes · scroll: zoom',
+    help: 'mouse: look (click to capture, Esc to free) · WASD: walk · Shift: run · tap Space: dodge roll · hold Space: jump, grab a ledge and climb (S: let go) · Q: lock on · R: drink Aether · click / J: attack (keep pressing to combo, hold to charge a thrust) · right click / K: block (just before a hit: parry, then attack to run it through) · T: call Mercor here · H: show hitboxes · scroll: zoom',
   },
 };
 

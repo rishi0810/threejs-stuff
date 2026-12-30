@@ -1,62 +1,56 @@
 import * as THREE from 'three';
-import { BODY, SIZE } from './figure.js';
-import { groundAt } from './world.js';
+import { SIZE } from './figure.js';
+import { TRUNK, createFrame, sample } from './moves/clips.js';
+import { DEATH } from './moves/attacks.js';
+import { collide, groundAt } from './world.js';
 
-const DEG = Math.PI / 180;
-const { lerp, smoothstep } = THREE.MathUtils;
-const FALL_TIME = 0.85;
-// Where the arms end up (flex), so that hands and sword lie on the ground instead of in it or above it
-const ON_BACK = { shoulder: -15, elbow: 4, wrist: [20, 0, -60] };
-const ON_FACE = { shoulder: -5, elbow: 8, wrist: [0, -5, -90] };
-const LENGTH = 2.2 * SIZE; // feet to shoulders, to lie along the slope
+const { clamp, damp, smoothstep } = THREE.MathUtils;
+const HALF = 0.8; // m from the hips to either end, once lying down
+const DONE = 2.5; // s
 
-/** Dying: the knees go, the body tips over its feet and ends up lying on the ground. */
-export function createFall(figure) {
-  const { root, joints, pose } = figure;
+/** Dying: the body sinks to its knees, sways there and goes over onto its face. */
+export function createFall(figure, gait) {
+  const { root, joints } = figure;
+  const frame = createFrame();
   let time = 0;
-  let direction = -1; // 1 = onto the face, -1 = onto the back
-  let ground = 0;
-  let angle = 0;
+  let travelled = 0;
+  let radius = 0;
+  let slope = 0;
 
-  function begin(forwards) {
+  /** width: how far the body keeps from walls. */
+  function begin(width) {
     time = 0;
-    direction = forwards ? 1 : -1;
-    const { x, y, z } = root.position;
-    ground = y;
-    const hx = x + Math.sin(root.rotation.y) * LENGTH * direction;
-    const hz = z + Math.cos(root.rotation.y) * LENGTH * direction;
-    const rise = THREE.MathUtils.clamp(groundAt(hx, hz, y + 0.3) - y, -0.8, 0.8);
-    angle = Math.PI / 2 - Math.atan2(rise, LENGTH);
+    travelled = 0;
+    radius = width;
+    slope = 0;
   }
 
   function update(dt) {
+    if (time > DONE) return; // lying still; it may be sinking into the ground by now
     time += dt;
-    const t = Math.min(time / FALL_TIME, 1);
-    const tip = Math.pow(t, 2.3);
-    const settle = Math.sin(Math.PI * smoothstep(time, FALL_TIME, FALL_TIME + 0.22)) * 2.5 * DEG;
-    root.rotation.x = direction * (angle * tip - settle);
-    root.position.y = ground + 0.15 * SIZE * tip;
+    const at = DEATH.clipAt(time);
+    sample(DEATH.clip, at, frame);
 
-    // Equal hip and half knee bend keeps the feet under the hips while they sink.
-    const buckle = Math.sin(Math.PI * Math.pow(t, 0.8)) * 38 + 7 * t;
-    joints.pelvis.position.set(0, BODY.ankleHeight + (BODY.thigh + BODY.shank) * Math.cos(buckle * DEG), 0);
-    joints.pelvis.rotation.set(0, 0, 0);
-    const lying = direction > 0 ? ON_FACE : ON_BACK;
-    const curl = Math.sin(Math.PI * t) * 14;
-    pose('lumbar', curl * 0.5, 0, 3);
-    pose('thorax', curl, 2, 5);
-    pose('neck', lerp(curl, -4, t), 4, 12 * t);
-    pose('head', lerp(curl, 0, t), 0, 18 * t);
-    for (const [side, spread] of [['L', 48], ['R', 34]]) {
-      pose(`hip${side}`, buckle, lerp(4, spread * 0.25, t), 12 * t);
-      pose(`knee${side}`, buckle * 2);
-      pose(`ankle${side}`, lerp(buckle, -32, t));
-      pose(`toes${side}`, 0);
-      pose(`clavicle${side}`, 0, 4);
-      pose(`shoulder${side}`, Math.sin(Math.PI * t) * 30 + lying.shoulder * t, spread * t + 8, 0);
-      pose(`elbow${side}`, lerp(45, lying.elbow, t));
-      pose(`wrist${side}`, ...lying.wrist.map((angle) => angle * t));
-    }
+    const p = root.position;
+    const { x, z } = p;
+    const { y: yaw } = root.rotation;
+    const step = (frame.travel - travelled) * SIZE;
+    travelled = frame.travel;
+    p.x += Math.sin(yaw) * step;
+    p.z += Math.cos(yaw) * step;
+    collide(p, { x, z }, radius);
+    p.y = damp(p.y, groundAt(p.x, p.z, p.y), 14, dt);
+
+    // Lie along the ground.
+    const down = smoothstep(at, 2.7, 3.4);
+    const height = (ahead) => groundAt(p.x + Math.sin(yaw) * ahead, p.z + Math.cos(yaw) * ahead, p.y + 0.3);
+    slope = -Math.atan2(clamp(height(HALF) - height(-HALF), -0.8, 0.8), 2 * HALF);
+    root.rotation.x = slope * down;
+
+    joints.pelvis.position.copy(frame.position);
+    TRUNK.forEach((name, i) => joints[name].quaternion.copy(frame.turns[i]));
+    root.updateMatrixWorld(true);
+    gait.poseLegs(frame);
   }
 
   return { begin, update };

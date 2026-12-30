@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createWorld, updateWorld, worldRegistry } from './world/index.js';
 import { createFigure } from './figure.js';
 import { createInput } from './input.js';
+import { IMPACT, LEAP, RUN, STRAFE, SWORD } from './moves/attacks.js';
 import { createPlayer } from './player.js';
 import { loadCrossbow } from './crossbow.js';
 import { dress, loadModel } from './model.js';
@@ -63,15 +64,16 @@ function aimSun(center, reach) {
 }
 
 const figure = createFigure();
-const [knight, guts] = await Promise.all(['knight', 'guts'].map((name) => loadModel(name, renderer).catch((error) => {
+const [farmer, knight, greatsword] = await Promise.all(['farmer', 'knight', 'greatsword'].map((name) => loadModel(name, renderer).catch((error) => {
   console.error(`The ${name} model did not load; playing on with a stand-in.`, error);
   return null;
 })));
-const crossbow = guts && await loadCrossbow(guts.reflections).catch((error) => {
+const boss = knight && { ...knight, sword: greatsword?.sword };
+const crossbow = boss && await loadCrossbow(boss.reflections).catch((error) => {
   console.warn('Could not load the crossbow', error); // the boss then only has the sword
   return null;
 });
-if (knight) dress(figure, knight);
+if (farmer) dress(figure, farmer);
 scene.add(figure.root);
 figure.hold(createSword(), 'R');
 figure.strap(createShield());
@@ -81,15 +83,15 @@ const input = createInput(renderer.domElement, mouse);
 const spawn = { x: 3, z: 12, yaw: Math.PI }; // by the crossroads, facing the castle
 const bodies = []; // everyone who can be bumped into
 const inventory = createInventory();
-const player = createPlayer(figure, input, spawn, { bodies, maxStamina: 100, inventory });
+const player = createPlayer(figure, input, spawn, { bodies, maxStamina: 100, inventory, moveset: { moves: SWORD, running: LEAP, impact: IMPACT, run: RUN, strafe: STRAFE } });
 bodies.push(player);
 const camp = landmarks.find(({ id }) => id === 'camp');
 const lair = { ...placeInWorld(camp, camp.post.x, camp.post.z), yaw: camp.rotation + camp.post.yaw, fire: { ...placeInWorld(camp, 0, 0), radius: 1.55 } };
 const shake = createShake();
-const fight = createFight({ scene, player, figure, bodies, spawn, inventory, lair, enemyModel: guts, crossbow, shake });
+const fight = createFight({ scene, player, figure, bodies, spawn, inventory, lair, enemyModel: boss, crossbow, shake });
 const views = createViews({ scene, domElement: renderer.domElement, figure, player, input, mouse });
 const hitboxView = createHitboxView(scene);
-const bossBar = createBossBar('Guts, the Berserker');
+const bossBar = createBossBar('Mercor, Banished Knight');
 const popups = createPopups(fight);
 const lockOn = createLockOn({ scene, player, fight, follow: views.follow, input });
 const intro = createIntro({ fight, player, views, input, lockOn });
@@ -111,7 +113,7 @@ const buttons = Object.entries(MODES).map(([name, { key, label }]) => {
 const spawnButton = document.createElement('button');
 spawnButton.type = 'button';
 spawnButton.id = 'spawn';
-spawnButton.textContent = 'T Call Guts';
+spawnButton.textContent = 'T Call Mercor';
 document.querySelector('#modes').append(spawnButton);
 views.onChange((mode) => {
   help.textContent = MODES[mode].help;

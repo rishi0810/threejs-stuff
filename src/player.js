@@ -63,7 +63,9 @@ const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
  *   agility       ARMORED or HEAVY
  *   maxStamina    runs out only if given
  *   inventory     what it can drink from, see inventory.js
- *   moveset       other attacks than the usual: { moves, special, guard, carry, grip }. See combat.js, guard.js and carry.js;
+ *   moveset       other attacks than the usual: { moves, special, running, impact, run, strafe, guard, carry, grip }. See combat.js, guard.js and carry.js;
+ *                 impact: how a light blow from the front looks;
+ *                 run, strafe: recorded ones, see RUN and STRAFE in moves/attacks.js;
  *                 grip: the left hand holds the sword too, this far below the right one
  *   bodies        others to bump into, each with a `position` (its own entry is skipped)
  */
@@ -71,7 +73,7 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
   const { root } = figure;
   root.position.set(spawn.x, getTerrainHeight(spawn.x, spawn.z), spawn.z);
   root.rotation.set(0, spawn.yaw ?? 0, 0, 'YXZ');
-  const gait = createGait(figure);
+  const gait = createGait(figure, moveset);
   const stamina = createStamina(maxStamina);
   const combat = createCombat(figure, gait, stamina, () => input.held('attack'), moveset);
   const climb = createClimb(figure, gait);
@@ -83,7 +85,7 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
   const guardBreak = figure.shield ? SHIELD_BREAK : GUARD_BREAK;
   const drink = inventory && createDrink(figure);
   const roll = createRoll(figure);
-  const fall = createFall(figure);
+  const fall = createFall(figure, gait);
   const felled = createFelled(figure);
   const flinching = createFlinch(figure);
   const pushed = new THREE.Vector3(); // m/s, from a blow
@@ -390,9 +392,10 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
       sinceDrink = Infinity;
       if (inventory.count('aether')) drink.begin();
     }
+    motion.square = Boolean(drink?.active);
     gait.update(dt, motion, action);
     carry?.update(dt, !action?.committed && !drink?.active);
-    guard.update(dt, input.held('guard'), !action?.committed && !drink?.active);
+    guard.update(dt, input.held('guard'), !action?.committed && !drink?.active, gait.sideOn);
     if (drink?.active && drink.update(dt)) inventory.use('aether');
   }
 
@@ -486,7 +489,9 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
     landing.time = Infinity;
     motion.speed = 0;
     guard.drop();
-    combat.interrupt(breaks ? guardBreak : pickStagger(Math.cos(yaw - motion.yaw) < 0, twist, heavy));
+    const front = Math.cos(yaw - motion.yaw) < 0;
+    const reaction = front && !heavy && moveset.impact ? moveset.impact : pickStagger(front, twist, heavy);
+    combat.interrupt(breaks ? guardBreak : reaction);
   }
 
   /** Take a blow without staggering. speed: m/s it's pushed back at; strength: see flinch.js. */
@@ -561,7 +566,7 @@ export function createPlayer(figure, input, spawn = { x: 0, z: 0, yaw: 0 }, { at
     drink?.cancel();
     Object.assign(motion, { speed: 0, turnRate: 0, crouch: 0 });
     blend.capture(0.3);
-    fall.begin(Math.cos(doomed.yaw - motion.yaw) > 0);
+    fall.begin(RADIUS);
   }
 
   function update(dt, cameraYaw) {

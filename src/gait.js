@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BODY, PACE, SIZE } from './figure.js';
 import { groundAt } from './world.js';
+import { TRUNK, createFrame, lengthOf, sample } from './moves/clips.js';
 
 /**
  * Procedural human gait.
@@ -43,7 +44,8 @@ export function gaitParams(worldSpeed, turnRate = 0, drift = 0) {
 const CARRY_FROM = 1; // rad/s where that begins
 const CARRY_FULL = 3.5; // and where the feet turn entirely with the body
 
-export function createGait(figure) {
+/** run, strafe: recordings to use instead of what's made here, see moves/attacks.js. */
+export function createGait(figure, { run: recordedRun, strafe: recordedStrafe } = {}) {
   const { root, joints, pose } = figure;
   const legs = [['L', 1, 0], ['R', -1, 0.5]].map(([side, sign, offset]) => ({
     side, sign, offset,
@@ -64,6 +66,11 @@ export function createGait(figure) {
     toeBend: 1, // toes stay flat while the heel rises, then relax in the air
     ankle: new THREE.Vector3(),
     footQuat: new THREE.Quaternion(),
+    knee: null, // where the knee pointed at the end of the last clip, if another follows
+    slack: 0, // rad; further than a foot may usually turn out, left over from a clip and eased off
+    settle: null, // for a moment after a clip: where it left the foot, and for how long
+    laid: [recordedRun, recordedStrafe].map(() => ({ pole: new THREE.Vector3(), toes: new THREE.Quaternion(), ground: null, step: 0 })), // see followCycle()
+    clip: null, // while it follows one: where it came from, where the knee points and how the toes lie
   }));
 
   let phase = 0;
@@ -76,6 +83,111 @@ export function createGait(figure) {
   let lastYaw = root.rotation.y;
   let drift = 0; // see gaitParams()
   let onward = 1; // cosine of drift, smoothed: 1 forwards, 0 sideways, -1 backwards
+
+  // --- Recorded running and strafing: laid over what's made here, which keeps the same time underneath ---
+  const cycles = [recordedRun, recordedStrafe].map((recorded) => recorded && createCycle(recorded));
+  const [running, strafing] = cycles;
+
+  function createCycle({ clip, contact, back, duty, sideways }) {
+    const frame = createFrame();
+    const length = lengthOf(clip);
+    const covered = (time) => (sideways ? sample(clip, time, frame).position.x : sample(clip, time, frame).travel);
+    const from = covered(0);
+    const stride = covered(length) - from; // in the figure's own lengths
+    const pace = (stride * SIZE) / length; // m/s it was recorded at
+    // The hips surge and slow within a stride, while the game moves a body evenly. Leaving that out
+    // would make the feet slide, so the whole body is shifted by it.
+    const surge = (time) => covered(time) - from - (stride * time) / length;
+    let middle = 0;
+    for (let i = 0; i < 20; i++) middle += surge((length * i) / 20) / 20;
+    return {
+      frame, duty,
+      weight: 0, // 0..1, how much of it shows
+      way: 1, // -1: played backwards
+      along: new THREE.Vector3(sideways ? 1 : 0, 0, sideways ? 0 : 1), // where it goes, in the body's space
+      time: 0,
+      shift: 0,
+      reach: 1, // how long the steps are, compared with the recording
+      /** Strides a second: slower than it was recorded, the steps get shorter too. */
+      cadence: (speed) => Math.pow(Math.max(speed, 0.1) / pace, speed < pace ? 0.4 : 1) / length,
+      update(at, speed, cadence) {
+        this.time = THREE.MathUtils.euclideanModulo(this.way > 0 ? contact + at * length : back - at * length, length);
+        this.shift = surge(this.time) - middle; // samples the frame too
+        this.reach = clamp(speed / (cadence * stride * SIZE), 0.3, 1.2);
+      },
+      /** The phase that it would be at the same moment in, going this way. */
+      phaseFor: (way, time) => THREE.MathUtils.euclideanModulo((way > 0 ? time - contact : back - time) / length, 1),
+      /** Turn a point of the recording into one of the body's space, for steps of the length and direction wanted. */
+      place(out, { x, y, z }) {
+        const { along, shift, reach } = this;
+        if (!sideways) return out.set(x, y, (z + shift) * reach);
+        const far = (x - frame.position.x + shift) * reach;
+        return out.set(along.x * far, y, along.z * far + z + frame.travel);
+      },
+      placeHips(out) {
+        const { x, y } = frame.position;
+        const far = this.shift * this.reach;
+        return sideways ? out.set(this.along.x * far, y, this.along.z * far + frame.travel) : out.set(x, y, far);
+      },
+    };
+  }
+
+  /** How much of each recording to show, given how the body moves. */
+  const course = new THREE.Vector3();
+  function weighCycles(dt, motion, run, off) {
+    if (running) {
+      running.weight = off ? 0 : damp(running.weight, run * smoothstep(onward, 0.6, 0.95), 9, dt);
+      if (running.weight < 0.005) running.weight = 0;
+    }
+    if (!strafing) return;
+    const across = Math.sin(drift);
+    const wanted = motion.square ? 0 : smoothstep(Math.abs(across), 0.35, 0.68) * smoothstep(motion.speed / PACE, 0.05, 0.4) * (1 - run);
+    if (wanted > 0) {
+      const way = Math.sign(across);
+      if (way !== strafing.way) {
+        if (strafing.weight > 0.05) phase = strafing.phaseFor(way, strafing.time); // carry on from the same pose
+        strafing.way = way;
+      }
+      course.set(across, 0, Math.cos(drift)).multiplyScalar(way);
+      strafing.along.lerp(course, strafing.weight ? 1 - Math.exp(-12 * dt) : 1).normalize();
+    }
+    strafing.weight = off ? 0 : damp(strafing.weight, wanted, 9, dt);
+    if (strafing.weight < 0.005) strafing.weight = 0;
+  }
+
+  // Ease a foot from where the gait has put it to where the recording does.
+  const runAnkle = new THREE.Vector3();
+  const runFoot = new THREE.Quaternion();
+  const tip = new THREE.Quaternion();
+  function followCycle(leg, cycle, run, dt) {
+    const { weight } = cycle;
+    const { ankle, knee, foot, toes } = cycle.frame.legs[leg.side];
+    root.localToWorld(cycle.place(runAnkle, ankle));
+    runFoot.copy(root.quaternion).multiply(foot);
+    heading.set(0, 0, 1).applyQuaternion(runFoot).setY(0).normalize();
+    const { x: fx, z: fz } = heading;
+    const ground = heightAt(runAnkle.x, runAnkle.z);
+    if (run.ground !== null && Math.abs(run.ground - ground) > 0.08) run.step += run.ground - ground; // eased, like stepUp
+    run.ground = ground;
+    run.step = damp(run.step, 0, 16, dt);
+    runAnkle.y += ground - bodyY + run.step;
+    // On a slope, a foot near the ground lies along it.
+    const rise = heightAt(runAnkle.x + fx * FOOT.ballZ, runAnkle.z + fz * FOOT.ballZ)
+      - heightAt(runAnkle.x - fx * FOOT.heelZ, runAnkle.z - fz * FOOT.heelZ);
+    const slope = Math.abs(rise) > 0.15 ? 0 : Math.atan2(rise, FOOT.ballZ + FOOT.heelZ);
+    const near = 1 - smoothstep(ankle.y, BODY.ankleHeight * 1.5, BODY.ankleHeight * 4);
+    runFoot.premultiply(tip.setFromAxisAngle(heading.set(fz, 0, -fx), -slope * near));
+    leg.ankle.lerp(runAnkle, weight);
+    leg.footQuat.slerp(runFoot, weight);
+    run.pole.copy(knee).applyQuaternion(root.quaternion);
+    run.toes.copy(toes);
+  }
+
+  function poseCycle(cycle) {
+    const { frame, weight } = cycle;
+    joints.pelvis.position.lerp(cycle.placeHips(runAnkle), weight);
+    TRUNK.forEach((name, i) => joints[name].quaternion.slerp(frame.turns[i], weight));
+  }
 
   // Where this foot belongs `ahead` seconds from now, given how the body is moving.
   function placement(leg, motion, ahead, forward, out) {
@@ -157,7 +269,7 @@ export function createGait(figure) {
 
       // The leg can only twist so far over a planted foot; past that, pivot on the ball.
       const twist = wrapAngle(leg.foot.yaw - motion.yaw);
-      const allowed = clamp(twist, -0.55, 0.55);
+      const allowed = clamp(twist, -0.55 - leg.slack, 0.55 + leg.slack);
       if (twist !== allowed) pivotOnBall(leg.foot, motion.yaw + allowed);
     }
   }
@@ -303,6 +415,77 @@ export function createGait(figure) {
     }
   }
 
+  // --- Recorded footwork: both feet go where the clip has them ---
+  const soleDown = new THREE.Vector3();
+  const heading = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const facingFoot = new THREE.Quaternion();
+  /**
+   * frame: see moves/clips.js. arrived: 0..1, from where the feet were when it began to where the clip
+   * has them. level: feet follow the ground; without, they keep to the body's own space.
+   */
+  function followClip(leg, { legs: recorded }, arrived, level = true) {
+    const { ankle, knee, foot, toes } = recorded[leg.side];
+    leg.clip ??= { ankle: leg.ankle.clone(), foot: leg.footQuat.clone(), knee: leg.knee, pole: new THREE.Vector3(), toes: new THREE.Quaternion() };
+    const { clip } = leg;
+    root.updateMatrixWorld();
+    root.localToWorld(target.copy(ankle));
+    const ground = level ? heightAt(target.x, target.z) : bodyY;
+    if (level) target.y += ground - bodyY;
+    const far = clip.ankle.distanceTo(target);
+    leg.ankle.lerpVectors(clip.ankle, target, arrived);
+    if (level) leg.ankle.y += Math.sin(Math.PI * arrived) * Math.min(far * 0.25, 0.07 * SIZE); // picked up, not dragged
+    facingFoot.copy(root.quaternion).multiply(foot);
+    leg.footQuat.copy(clip.foot).slerp(facingFoot, arrived);
+    clip.pole.copy(knee).applyQuaternion(root.quaternion);
+    clip.knee ??= heading.set(Math.sin(leg.foot.yaw), 0, Math.cos(leg.foot.yaw)).clone();
+    clip.pole.lerp(clip.knee, 1 - arrived).normalize();
+    clip.toes.identity().slerp(toes, arrived);
+
+    // Kept up to date for whatever moves the feet next.
+    heading.set(0, 0, 1).applyQuaternion(leg.footQuat);
+    const { x, y, z } = heading;
+    if (Math.hypot(x, z) > 0.2) leg.foot.yaw = Math.atan2(x, z);
+    leg.pitch = clamp(-Math.asin(clamp(y, -1, 1)), -30 * DEG, 66 * DEG);
+    const pivot = leg.pitch > 0 ? FOOT.ballZ : -FOOT.heelZ;
+    const along = pivot + FOOT.ankleHeight * Math.sin(leg.pitch) - pivot * Math.cos(leg.pitch);
+    leg.foot.x = leg.ankle.x - Math.sin(leg.foot.yaw) * along;
+    leg.foot.z = leg.ankle.z - Math.cos(leg.foot.yaw) * along;
+    soleDown.set(0, -FOOT.ankleHeight, pivot).applyQuaternion(leg.footQuat).add(leg.ankle);
+    const above = soleDown.y - ground;
+    leg.swinging = above > 0.06;
+    leg.lift = 0;
+    leg.toeBend = 1;
+    leg.plan = null;
+    leg.groundY = ground;
+    leg.stepUp = Math.max(above, 0);
+    leg.slack = Math.max(Math.abs(wrapAngle(leg.foot.yaw - root.rotation.y)) - 0.55, 0);
+  }
+
+  // The walk has its own idea of where a foot belongs: ease over to it instead of jumping there.
+  const SETTLE = 0.3; // s
+  function letGo(leg, clip = leg.clip) {
+    leg.settle = { time: 0, ankle: leg.ankle.clone(), foot: leg.footQuat.clone(), knee: clip.pole.clone(), toes: clip.toes.clone() };
+    leg.clip = null;
+    leg.swinging = false;
+    leg.stepUp = 0;
+  }
+  function settleFoot(leg, dt) {
+    const { settle } = leg;
+    if (!settle) return;
+    settle.time += dt;
+    const t = smoothstep(settle.time, 0, SETTLE);
+    if (t >= 1) {
+      leg.settle = null;
+      return;
+    }
+    const far = settle.ankle.distanceTo(leg.ankle);
+    leg.ankle.lerpVectors(settle.ankle, leg.ankle, t).y += Math.sin(Math.PI * t) * Math.min(far * 0.25, 0.06 * SIZE);
+    facingFoot.copy(leg.footQuat);
+    leg.footQuat.copy(settle.foot).slerp(facingFoot, t);
+    settle.weight = 1 - t;
+  }
+
   // Ankle position and foot orientation from the ground contact, rolling over heel or ball.
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   function placeFoot(leg, dt) {
@@ -384,7 +567,6 @@ export function createGait(figure) {
       pose(`fingers${s}`, armed ? 80 : lerp(18, 45, run));
       pose(`fingertips${s}`, armed ? 95 : lerp(25, 60, run));
     }
-    if (motion.crouch) crouch(motion.crouch, motion.armsBack);
   }
 
   // Sink into the hips and knees: loading a jump (arms thrown back) or absorbing a landing.
@@ -450,7 +632,13 @@ export function createGait(figure) {
 
     // The knee points between where the body and the foot are facing.
     const facing = bodyYaw + wrapAngle(leg.foot.yaw - bodyYaw) * 0.5;
-    pole.set(Math.sin(facing), 0, Math.cos(facing)).applyQuaternion(inv);
+    if (leg.clip) pole.copy(leg.clip.pole).applyQuaternion(inv);
+    else {
+      pole.set(Math.sin(facing), 0, Math.cos(facing));
+      if (leg.settle) pole.lerp(leg.settle.knee, leg.settle.weight).normalize();
+      cycles.forEach((cycle, i) => { if (cycle?.weight) pole.lerp(leg.laid[i].pole, cycle.weight).normalize(); });
+      pole.applyQuaternion(inv);
+    }
     xAxis.crossVectors(toAnkle, pole).normalize();
     zAxis.crossVectors(xAxis, toAnkle);
     hip.quaternion.setFromRotationMatrix(basis.makeBasis(xAxis, toAnkle, zAxis))
@@ -460,10 +648,24 @@ export function createGait(figure) {
     // The ankle takes up whatever is left to put the foot at its ground angle.
     knee.updateWorldMatrix(true, false);
     knee.getWorldQuaternion(inv).invert().multiply(leg.footQuat);
+    if (leg.clip) {
+      joints[`ankle${leg.side}`].quaternion.copy(inv);
+      joints[`toes${leg.side}`].quaternion.copy(leg.clip.toes);
+      return;
+    }
     ankleEuler.setFromQuaternion(inv);
     pose(`ankle${leg.side}`, -ankleEuler.x / DEG, leg.sign * ankleEuler.z / DEG, leg.sign * ankleEuler.y / DEG);
 
     pose(`toes${leg.side}`, Math.max(leg.pitch, 0) / DEG * leg.toeBend);
+    if (leg.settle) { // past what pose() allows, a clip may have turned them further
+      joints[`ankle${leg.side}`].quaternion.slerp(inv, leg.settle.weight);
+      joints[`toes${leg.side}`].quaternion.slerp(leg.settle.toes, leg.settle.weight);
+    }
+    cycles.forEach((cycle, i) => {
+      if (!cycle?.weight) return;
+      joints[`ankle${leg.side}`].quaternion.slerp(inv, cycle.weight);
+      joints[`toes${leg.side}`].quaternion.slerp(leg.laid[i].toes, cycle.weight);
+    });
   }
 
   /**
@@ -482,6 +684,13 @@ export function createGait(figure) {
     const gait = gaitParams(motion.speed, clamp(motion.turnRate, -4, 4), drift);
     amount = damp(amount, smoothstep(motion.speed / PACE, 0.05, 1.4), 9, dt);
     runStyle = damp(runStyle, gait.run, 6, dt);
+    const shown = cycles.findIndex((cycle) => cycle?.weight > 0.5);
+    weighCycles(dt, motion, gait.run, action?.committed);
+    for (const cycle of cycles) {
+      if (!cycle?.weight) continue;
+      gait.cadence = lerp(gait.cadence, cycle.cadence(motion.speed), cycle.weight);
+      gait.duty = lerp(gait.duty, cycle.duty, cycle.weight);
+    }
 
     // Hitch the uphill hip when standing or walking across a slope.
     const across = 0.3 * SIZE;
@@ -506,17 +715,38 @@ export function createGait(figure) {
 
     if (attacking && action.id !== attackId) {
       attackId = action.id;
-      for (const leg of legs) planFoot(leg, motion, action);
+      for (const leg of legs) {
+        const wasClip = leg.clip ?? (leg.laid[shown] ?? null);
+        leg.knee = wasClip && action.attack.clip ? wasClip.pole.clone() : null;
+        leg.clip = null; // from here on, not from where the last one began
+        if (action.attack.clip) leg.settle = null;
+        else {
+          if (wasClip) letGo(leg, wasClip);
+          planFoot(leg, motion, action);
+        }
+      }
     } else if (!attacking && attackId) {
       attackId = 0;
-      for (const leg of legs) leg.heelCarry = leg.pitch;
+      for (const leg of legs) {
+        leg.heelCarry = leg.pitch;
+        if (leg.clip) letGo(leg);
+      }
     }
 
     const turned = wrapAngle(motion.yaw - lastYaw);
     lastYaw = motion.yaw;
     carry = attacking ? 0 : smoothstep(Math.abs(turned) / dt, CARRY_FROM, CARRY_FULL);
 
+    const clip = attacking && action.attack.clip;
+    if (clip) sample(clip, action.attack.clipAt(action.time), action.frame);
+    root.updateMatrixWorld();
+    for (const cycle of cycles) if (cycle?.weight) cycle.update(phase, motion.speed, gait.cadence);
     for (const leg of legs) {
+      if (clip) {
+        followClip(leg, action.frame, action.arrived);
+        continue;
+      }
+      leg.slack = damp(leg.slack, 0, 5, dt);
       if (carry > 0) {
         carryRound(leg.foot, motion.position, turned * carry);
         carryRound(leg.from, motion.position, turned * carry);
@@ -529,8 +759,15 @@ export function createGait(figure) {
         keepUnderBody(leg, motion, gait, dt);
       }
       placeFoot(leg, dt);
+      settleFoot(leg, dt);
+      cycles.forEach((cycle, i) => {
+        if (cycle?.weight) followCycle(leg, cycle, leg.laid[i], dt);
+        else leg.laid[i].ground = null;
+      });
     }
     poseTrunk(motion);
+    for (const cycle of cycles) if (cycle?.weight) poseCycle(cycle);
+    if (motion.crouch) crouch(motion.crouch, motion.armsBack);
     action?.applyPose();
     settlePelvis(dt);
     for (const leg of legs) solveLeg(leg, motion.yaw);
@@ -541,7 +778,9 @@ export function createGait(figure) {
     const ankle = new THREE.Vector3();
     drift = motion.drift ?? 0;
     onward = Math.cos(drift);
-    const { duty } = gaitParams(motion.speed);
+    const { duty, run } = gaitParams(motion.speed);
+    if (running) running.weight = run * smoothstep(onward, 0.6, 0.95);
+    if (strafing) strafing.weight = 0;
     phase = leadSide === 'L' ? 0.02 : 0.52;
     amount = smoothstep(motion.speed / PACE, 0.05, 1.4);
     drop = 0;
@@ -552,6 +791,11 @@ export function createGait(figure) {
     for (const leg of legs) {
       joints[`ankle${leg.side}`].getWorldPosition(ankle);
       const p = (phase + leg.offset) % 1;
+      leg.ankle.copy(ankle);
+      joints[`ankle${leg.side}`].getWorldQuaternion(leg.footQuat);
+      leg.clip = null;
+      leg.settle = null;
+      for (const laid of leg.laid) Object.assign(laid, { ground: null, step: 0 });
       Object.assign(leg.foot, { x: ankle.x, z: ankle.z, yaw: motion.yaw + leg.sign * 0.12 });
       Object.assign(leg.from, leg.foot);
       leg.swinging = p >= duty;
@@ -560,5 +804,19 @@ export function createGait(figure) {
     }
   }
 
-  return { update, land, legs, solveLeg, get drop() { return drop; } };
+  /** Pose the legs from a clip alone, with the body lying or kneeling anywhere. For fall.js. */
+  function poseLegs(frame) {
+    bodyY = root.position.y;
+    for (const leg of legs) {
+      followClip(leg, frame, 1, false);
+      solveLeg(leg, root.rotation.y);
+    }
+  }
+
+  return {
+    update, land, legs, solveLeg, poseLegs,
+    /** 0..1: how far a strafe has the hips turned side on. */
+    get sideOn() { return strafing?.weight ?? 0; },
+    get drop() { return drop; },
+  };
 }

@@ -5,6 +5,7 @@ import { createHitboxes, meetingPoint, sweep } from './hitboxes.js';
 import { MOB, createMob } from './mob.js';
 import { TIMES } from './riposte.js';
 import { wrapAngle } from './gait.js';
+import { createAura } from './aura.js';
 import { createSparks } from './sparks.js';
 import { createTrail } from './trail.js';
 import { clearFraction, collide, groundAt } from './world.js';
@@ -333,6 +334,7 @@ export function createFight({ scene, player, figure, bodies, spawn, inventory, l
     if (!enemy) return;
     bolts?.clear();
     bodies.splice(bodies.indexOf(enemy.body), 1);
+    enemy.aura.dispose();
     enemy.mob.dispose();
     enemy = null;
   }
@@ -360,9 +362,10 @@ export function createFight({ scene, player, figure, bodies, spawn, inventory, l
     removeEnemy();
     gone = 0;
     const mob = createMob(spot, bodies, enemyModel, crossbow, { seated: !called });
-    enemy = Object.assign(fighter(mob.body, mob.figure, MOB), { mob, called });
+    enemy = Object.assign(fighter(mob.body, mob.figure, MOB), { mob, called, aura: null });
     bodies.push(mob.body);
     scene.add(mob.figure.root);
+    enemy.aura = createAura(sparks.batches, mob.figure.weapon.object);
     mob.update(1 / 60, null); // into its stance
   }
   placeEnemy(lair);
@@ -441,6 +444,7 @@ export function createFight({ scene, player, figure, bodies, spawn, inventory, l
     drawTrail(trails.hero, dt, hero);
     drawTrail(trails.enemy, dt, enemy);
     if (enemy.body.dead) {
+      if (!enemy.deadFor) enemy.aura.fade();
       enemy.deadFor += dt;
       enemy.figure.root.position.y -= clamp(enemy.deadFor - REMAINS, 0, 1) * dt * 0.9;
       if (enemy.deadFor > REMAINS + 1.2) {

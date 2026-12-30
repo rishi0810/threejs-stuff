@@ -1,11 +1,11 @@
 # Credits
 
-- **Enemy model** (`models/guts.blend`, `public/models/guts.glb`): based on
+- **Boss's greatsword** (`public/models/greatsword.glb`), taken from a model no longer in the game (`models/guts.blend`, `public/models/guts.glb`): based on
   "[Guts - Berserk](https://sketchfab.com/3d-models/guts-berserk-0fc9228280e34054a5808f087140bffe)" by
   [DrewsDigitalDesigns](https://sketchfab.com/drewsdigitaldesigns), licensed under
   [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Changed: re-posed and refitted to this game's skeleton,
   materials replaced, animations removed.
-- **Hero's head** (`models/knight.blend`): from Blender's Human Base Meshes bundle (v1.4.1). Believed to be CC0; not confirmed, so check before release.
+- **Boss's head** (`models/knight.blend`): from Blender's Human Base Meshes bundle (v1.4.1). Believed to be CC0; not confirmed, so check before release.
 - **Grass** (`public/models/grass.glb`): based on
   "[Grass](https://sketchfab.com/3d-models/grass-6367d6fa23ca4db3baffd69eecbbfda5)" by
   [Asia Matusik](https://sketchfab.com/asiam), licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
@@ -29,3 +29,6 @@
   before release. Changed: compressed; the door cut down to one leaf.
 - **Fallen trunks** (in `public/models/woods.glb` and `public/textures/rocks*.webp`): from `dead_tree_trunk_1k`, which looks like
   a Poly Haven model (those are CC0). The download had no licence file, so check before release. Changed: simplified and compressed.
+- **Sword, shield and greatsword moves, run, strafe, block, impact and death** (`src/moves/clips.json`): from [Mixamo](https://www.mixamo.com) (Adobe).
+  Mixamo's terms allow use inside a game but not passing on the original files, so those aren't in the project.
+  Changed: converted to the game's skeleton by `models/moves.py`.

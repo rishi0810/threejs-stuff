@@ -4,7 +4,8 @@ import { dressAsHuman } from './body.js';
 import { PACE, SIZE, createFigure } from './figure.js';
 import { HEAVY, createPlayer } from './player.js';
 import { strapCrossbow } from './crossbow.js';
-import { COMBOS, GREATSWORD, GREATSWORD_GUARD, CARRY, RISE, SHOT, SIT, SIT_DOWN, VOLLEY } from './greatsword.js';
+import { COMBOS, GREATSWORD_MOVES } from './moves/attacks.js';
+import { GREATSWORD_GUARD, CARRY, RISE, SHOT, SIT, SIT_DOWN, VOLLEY } from './greatsword.js';
 import { createModelSword, dress } from './model.js';
 import { BLADE, createSword } from './sword.js';
 import { wrapAngle } from './gait.js';
@@ -52,7 +53,7 @@ export function createMob(spawn, bodies, model = null, crossbowModel = null, { s
   const blade = sword.userData.blade ?? BLADE;
   const further = (blade.start + blade.length - BLADE.start - BLADE.length) * SIZE * 0.6;
 
-  const moveset = { moves: GREATSWORD, special: [SHOT, VOLLEY, SIT, SIT_DOWN, RISE], carry: CARRY, guard: GREATSWORD_GUARD, grip: model?.sword ? 0.2 : 0.12 };
+  const moveset = { moves: GREATSWORD_MOVES, special: [SHOT, VOLLEY, SIT, SIT_DOWN, RISE], carry: CARRY, guard: GREATSWORD_GUARD, grip: model?.sword ? 0.2 : 0.12 };
 
   // The AI plays through the same controls a person would, but for picking its attacks.
   let pace = 0;
@@ -190,7 +191,7 @@ export function createMob(spawn, bodies, model = null, crossbowModel = null, { s
       if (heavy) thrust();
       else {
         const { first, length } = COMBOS[Math.random() < (raging ? RAGE.long : LONG_COMBO) ? 'long' : 'short'];
-        body.combat.press(false, GREATSWORD[first]);
+        body.combat.press(false, GREATSWORD_MOVES[first]);
         left = length - 1;
       }
       wait = (REST[0] + Math.random() * REST[1]) * (raging ? RAGE.pause : 1);

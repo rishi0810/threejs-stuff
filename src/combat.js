@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { BODY, SIZE } from './figure.js';
+import { BODY, PACE, SIZE } from './figure.js';
 import { ATTACKS, CHARGE, THRUST } from './attacks.js';
 import { RIPOSTE } from './riposte.js';
 import { COST } from './stamina.js';
 import { STAGGERS } from './stagger.js';
 import { makeTrack } from './track.js';
+import { TRUNK as JOINTS, createFrame, sample } from './moves/clips.js';
 
 /**
- * Plays the attack string. Press to start; press again during an attack, or just after it, for
+ * Plays the attack string. Press and let go to start; press again during an attack, or just after it, for
  * the next one. Hold instead to charge a thrust, which is let go with the button. Each attack begins from whatever pose the body is in, so any state flows into it.
  */
 const DEG = Math.PI / 180;
@@ -17,8 +18,7 @@ const CARRY_TIME = 0.28; // running momentum bleeds off over this long
 const HOLD_TIME = 0.16; // a press longer than this is a hold
 const FULL_CHARGE = 1.2; // seconds of holding
 const STAND = BODY.ankleHeight + BODY.thigh + BODY.shank;
-const JOINTS = ['pelvis', 'lumbar', 'thorax', 'neck', 'head',
-  'clavicleR', 'shoulderR', 'elbowR', 'wristR', 'clavicleL', 'shoulderL', 'elbowL', 'wristL'];
+const SPRINT = 4 * PACE; // m/s, from which an attack comes out of the run
 
 /** Put the figure's upper body in one attack key pose. */
 export function applyKey(figure, key) {
@@ -41,8 +41,10 @@ export function applyKey(figure, key) {
 
 /**
  * moves: the attack string. special: other attacks that can be asked for by name, see press().
+ * running: the one that comes out of a run, if any.
+ * An attack is either a list of key poses (attacks.js) or a recorded clip (moves/attacks.js).
  */
-export function createCombat(figure, gait, stamina, isHeld = () => false, { moves = ATTACKS, special = [] } = {}) {
+export function createCombat(figure, gait, stamina, isHeld = () => false, { moves = ATTACKS, special = [], running = null } = {}) {
   const { joints } = figure;
   let action = null;
   let queued = false;
@@ -62,7 +64,7 @@ export function createCombat(figure, gait, stamina, isHeld = () => false, { move
 
   // Key poses become joint rotations once, up front.
   const rest = read();
-  const library = new Map([...moves, ...special, CHARGE, THRUST, RIPOSTE, ...STAGGERS].map((attack) => [attack, attack.keys.map((key) => {
+  const library = new Map([...moves, ...special, CHARGE, THRUST, RIPOSTE, ...STAGGERS].filter((attack) => !attack.clip).map((attack) => [attack, attack.keys.map((key) => {
     applyKey(figure, key);
     return read();
   })]));
@@ -70,6 +72,10 @@ export function createCombat(figure, gait, stamina, isHeld = () => false, { move
 
   // index: place in the string, or -1 for charge and thrust. power: 0..1, how far it was charged.
   function begin(attack, speed, power = 0) {
+    if (attack.clip) {
+      beginClip(attack, speed, power);
+      return;
+    }
     const index = moves.indexOf(attack);
     const start = read();
     start.position[1] += gait.drop; // the gait takes this off again after the pose is applied
@@ -132,6 +138,47 @@ export function createCombat(figure, gait, stamina, isHeld = () => false, { move
     };
   }
 
+  // The same for a recorded clip. Its feet are recorded too: see followClip() in gait.js.
+  function beginClip(attack, speed, power) {
+    const from = read();
+    const start = new THREE.Vector3().fromArray(from.position);
+    start.y += gait.drop; // as in begin()
+    const turns = from.rotations.map((rotation) => new THREE.Quaternion().fromArray(rotation));
+    const frame = createFrame();
+    const moving = createFrame();
+    const origin = sample(attack.clip, attack.clipAt(0), moving).travel;
+    const position = new THREE.Vector3();
+    const turned = new THREE.Quaternion();
+    const travelAt = (t) => {
+      const c = Math.min(t, CARRY_TIME);
+      return (sample(attack.clip, attack.clipAt(t), moving).travel - origin) * SIZE
+        + speed * attack.momentum * (c - (c * c) / (2 * CARRY_TIME))
+        - attack.push * (1 - (1 - Math.min(t / 0.3, 1)) ** 2);
+    };
+    queued = false;
+    queuedHold = false;
+    queuedMove = null;
+    action = {
+      id: ++count, index: moves.indexOf(attack), attack, travelAt, power, frame,
+      time: 0, dt: 0, advance: 0, weight: 1, committed: true,
+      /** 0..1, how far it has got from the pose the body was in to the clip's. */
+      get arrived() { return smoothstep(action.time, 0, attack.blend); },
+      applyArms() {
+        sample(attack.clip, attack.clipAt(action.time), frame);
+        const { arrived } = action;
+        JOINTS.forEach((name, i) => {
+          turned.copy(turns[i]).slerp(frame.turns[i], arrived);
+          joints[name].quaternion.slerp(turned, action.weight);
+        });
+      },
+      applyPose() {
+        action.applyArms();
+        position.lerpVectors(start, frame.position, action.arrived);
+        joints.pelvis.position.lerp(position, action.weight);
+      },
+    };
+  }
+
   /**
    * hold: the caller already knows this press is a hold, so go straight to charging.
    * move: this attack, rather than the next in the string.
@@ -142,6 +189,9 @@ export function createCombat(figure, gait, stamina, isHeld = () => false, { move
     queuedMove = move;
   }
 
+  /** The button is down, but not for long enough to tell a slash from a charge. Letting go settles it. */
+  const undecided = () => !queuedHold && !queuedMove && heldFor > 0 && heldFor < HOLD_TIME;
+
   /** Start the attack that was asked for. False if there's no stamina for it. */
   function next(speed) {
     queued = false;
@@ -149,14 +199,15 @@ export function createCombat(figure, gait, stamina, isHeld = () => false, { move
     stamina.spend(COST.slash);
     const charge = queuedHold || heldFor >= HOLD_TIME;
     const follow = action ? (action.index + 1) % moves.length : 0;
-    begin(charge ? CHARGE : queuedMove ?? moves[follow], speed);
+    const string = running && !action && speed > SPRINT ? running : moves[follow];
+    begin(charge ? CHARGE : queuedMove ?? string, speed);
     return true;
   }
 
   function update(dt, speed) {
     heldFor = isHeld() ? heldFor + dt : 0;
     if (!action) {
-      if (queued) next(speed);
+      if (queued && !undecided()) next(speed);
       return;
     }
     const before = action.travelAt(action.time);
@@ -174,16 +225,9 @@ export function createCombat(figure, gait, stamina, isHeld = () => false, { move
       }
       return;
     }
-    // Every press starts a slash at once, so taps aren't delayed. If the button is still down a
-    // moment later, the wind-up turns into a charge.
-    if (action.index >= 0 && action.time < HOLD_TIME + 0.08 && heldFor >= HOLD_TIME) {
-      begin(CHARGE, action.advance / dt);
-      return;
-    }
-
     const { end } = action.attack;
     if (action.time < end) return;
-    if (queued && next(action.committed ? 0 : speed)) return;
+    if (queued && !undecided() && next(action.committed ? 0 : speed)) return;
     action.committed = false;
     action.weight = 1 - smoothstep(action.time, end, end + RECOVERY);
     if (action.weight <= 0) action = null;
